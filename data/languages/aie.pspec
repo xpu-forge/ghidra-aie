@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<processor_spec>
+
+  <programcounter register="pc"/>
+
+  <context_data>
+    <tracked_set space="global">
+      <set name="contextreg" val="0"/>
+    </tracked_set>
+  </context_data>
+
+  <register_data>
+    <!-- Special / control registers per AM009. -->
+    <register name="pc"  group="Special"/>
+    <register name="lr"  group="Special"/>
+    <register name="sp"  group="Special"/>
+    <register name="sr"  group="Special"/>
+    <register name="fc"  group="Special"/>  <!-- fetch counter / flow control -->
+    <register name="ls"  group="Special"/>  <!-- loop start  -->
+    <register name="le"  group="Special"/>  <!-- loop end    -->
+    <register name="lc"  group="Special"/>  <!-- loop count  -->
+
+    <!-- Pointer registers p0..p7 (address generation unit). -->
+    <register name="p0"  group="Pointer"/>
+    <register name="p1"  group="Pointer"/>
+    <register name="p2"  group="Pointer"/>
+    <register name="p3"  group="Pointer"/>
+    <register name="p4"  group="Pointer"/>
+    <register name="p5"  group="Pointer"/>
+    <register name="p6"  group="Pointer"/>
+    <register name="p7"  group="Pointer"/>
+
+    <!-- Modifier registers m0..m7 (post-increment / stride for AGU). -->
+    <register name="m0"  group="Modifier"/>
+    <register name="m1"  group="Modifier"/>
+    <register name="m2"  group="Modifier"/>
+    <register name="m3"  group="Modifier"/>
+    <register name="m4"  group="Modifier"/>
+    <register name="m5"  group="Modifier"/>
+    <register name="m6"  group="Modifier"/>
+    <register name="m7"  group="Modifier"/>
+  </register_data>
+
+</processor_spec>

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<language_definitions>
+
+  <!--
+    AMD Xilinx Versal AI Engine (AIE) language variants.
+
+    Unlike most ML accelerators, the AIE ISA is publicly documented:
+      - AM009  Versal AI Engine Architecture Manual
+      - UG1076 Vitis Unified Software Platform - AI Engine Tools
+
+    Each AIE tile is a 32-bit little-endian VLIW processor with a scalar
+    unit and a SIMD vector unit, plus per-tile data memory and a
+    streaming interconnect to neighbors. Instructions are issued as
+    128-bit VLIW bundles split across multiple slots
+    (scalar ALU, vector ALU, load 0/1, store, control).
+
+    Three generations are modeled:
+      AIE-1  : original Versal ACAP (VC1902 etc.)
+      AIE-ML : ML-optimized variant (Versal AI Edge VEK280, adds INT8/BF16
+               vector paths and wider accumulators)
+      AIE-2  : latest, used in Ryzen AI / NPU and AI Edge series
+               (adds FP32 vector, deeper accumulator banks)
+  -->
+
+  <language processor="AIE"
+           endian="little"
+           size="32"
+           variant="AIE1"
+           version="0.1"
+           slafile="aie_aie1.sla"
+           processorspec="aie.pspec"
+           id="AIE:LE:32:AIE1">
+    <description>AMD Xilinx Versal AI Engine (AIE-1) — VLIW SIMD tile</description>
+    <compiler name="default" spec="aie.cspec" id="default"/>
+  </language>
+
+  <language processor="AIE"
+           endian="little"
+           size="32"
+           variant="AIEML"
+           version="0.1"
+           slafile="aie_aieml.sla"
+           processorspec="aie.pspec"
+           id="AIE:LE:32:AIEML">
+    <description>AMD Xilinx Versal AI Engine-ML (AIE-ML) — ML-optimized tile</description>
+    <compiler name="default" spec="aie.cspec" id="default"/>
+  </language>
+
+  <language processor="AIE"
+           endian="little"
+           size="32"
+           variant="AIE2"
+           version="0.1"
+           slafile="aie_aie2.sla"
+           processorspec="aie.pspec"
+           id="AIE:LE:32:AIE2">
+    <description>AMD Xilinx Versal AI Engine-2 (AIE-2) — Ryzen AI / NPU tile</description>
+    <compiler name="default" spec="aie.cspec" id="default"/>
+  </language>
+
+</language_definitions>

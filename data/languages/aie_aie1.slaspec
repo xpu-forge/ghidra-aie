@@ -1,0 +1,136 @@
+# ============================================================================
+# AMD Xilinx Versal AI Engine (AIE-1) — SLEIGH specification
+#
+# Status: SCAFFOLD with documented instruction stubs. Real mnemonics from
+# AM009 / UG1076 are wired up below, but operand encodings are mostly TODO
+# because AM009 documents formats at the assembly level rather than the
+# bitfield level. The .sla file compiles and decodes recognizable mnemonics
+# at the bundle granularity; semantic refinement comes after operand-field
+# extraction from a target Vitis toolchain release.
+#
+# AIE-1 instruction stream layout (per AM009):
+#   - Program memory is fetched in 128-bit (16-byte) bundles aligned to
+#     16-byte boundaries. We refer to these as VLIW "packets".
+#   - Each bundle carries multiple slot ops:
+#         S    : scalar ALU
+#         M    : scalar MUL / MAC
+#         V    : vector / SIMD MAC
+#         A,B  : two load AGUs (LDA / LDB)
+#         C    : store AGU (STA / STB / STC depending on format)
+#         CTRL : control / branch
+#   - When a slot is idle the assembler emits NOPS (scalar nop),
+#     NOPM (mul-slot nop), NOPV (vector nop), NOPA / NOPB (load nops),
+#     NOPC (store nop), or the catch-all NOPX for "all slots nop".
+#   - Bundle is the unit of instruction issue; sub-ops fire in parallel.
+# ============================================================================
+
+@include "aie_base.sinc"
+
+# ----------------------------------------------------------------------------
+# Bundle token: a 128-bit VLIW packet. SLEIGH supports tokens up to 64 bits
+# natively, so we declare two 64-bit halves. The slot opcode positions are
+# PLACEHOLDERS: AM009 documents the slots but the exact bit ranges depend
+# on the bundle format code (different bundle formats pack the slots
+# differently).
+# TODO: replace with the real per-format bundle layouts (AM009 Table on
+# "Instruction Formats", e.g. Format 1 vs Format 5 etc.).
+# ----------------------------------------------------------------------------
+define token bundle_lo(64)
+    blo        = (0,63)
+    blo_op_s   = (0,11)      # TODO: scalar-slot opcode position
+    blo_op_v   = (16,31)     # TODO: vector-slot opcode position
+    blo_op_m   = (32,47)     # TODO: scalar-MUL-slot opcode position
+;
+
+define token bundle_hi(64)
+    bhi        = (0,63)
+    bhi_op_a   = (0,15)      # TODO: load slot A opcode
+    bhi_op_b   = (16,31)     # TODO: load slot B opcode
+    bhi_op_c   = (32,47)     # TODO: store slot opcode
+    bhi_op_ctl = (48,63)     # TODO: control-slot opcode
+;
+
+# ----------------------------------------------------------------------------
+# Vector-slot sub-table.
+# Real AIE-1 mnemonics from AM009 / UG1076 (the headline ops). The bit-field
+# guards below are placeholders that match specific arbitrary opcode values;
+# they exist so the SLEIGH compiler accepts these constructors and prints
+# them in disassembly once the guards are corrected.
+# ----------------------------------------------------------------------------
+VSLOT: "VMAC"       is blo_op_v=0x0000   { AieVMac(); }
+VSLOT: "VADD"       is blo_op_v=0x0001   { AieVAdd(); }
+VSLOT: "VSUB"       is blo_op_v=0x0002   { AieVSub(); }
+VSLOT: "VBROADCAST" is blo_op_v=0x0003   { AieVBroadcast(); }
+VSLOT: "NOPV"       is blo_op_v=0xFFFF   { }
+VSLOT: "v?"         is blo_op_v          { AieScalarOp(); }
+
+# ----------------------------------------------------------------------------
+# Load-slot A sub-table.
+# ----------------------------------------------------------------------------
+ASLOT: "LDA"  is bhi_op_a=0x1000  { AieLoad(); }
+ASLOT: "NOPA" is bhi_op_a=0xFFFF  { }
+ASLOT: "a?"   is bhi_op_a         { }
+
+# ----------------------------------------------------------------------------
+# Load-slot B sub-table.
+# ----------------------------------------------------------------------------
+BSLOT: "LDB"  is bhi_op_b=0x1100  { AieLoad(); }
+BSLOT: "NOPB" is bhi_op_b=0xFFFF  { }
+BSLOT: "b?"   is bhi_op_b         { }
+
+# ----------------------------------------------------------------------------
+# Store-slot sub-table.
+# ----------------------------------------------------------------------------
+CSLOT: "STA"  is bhi_op_c=0x2000  { AieStore(); }
+CSLOT: "NOPC" is bhi_op_c=0xFFFF  { }
+CSLOT: "c?"   is bhi_op_c         { }
+
+# ----------------------------------------------------------------------------
+# Control-slot sub-table (branches, calls, return).
+# Real mnemonics per AM009: J, JL, JZ, JNZ, RET. Targets and link-register
+# semantics are TODO until the actual opcode/operand layout is recovered.
+# ----------------------------------------------------------------------------
+CTLSLOT: "J"    is bhi_op_ctl=0xE000  { AieControlOp(); }   # TODO: pc = target
+CTLSLOT: "JL"   is bhi_op_ctl=0xE001  { AieControlOp(); }   # TODO: lr = inst_next; pc = target
+CTLSLOT: "JZ"   is bhi_op_ctl=0xE002  { AieControlOp(); }   # TODO: conditional
+CTLSLOT: "JNZ"  is bhi_op_ctl=0xE003  { AieControlOp(); }   # TODO: conditional
+CTLSLOT: "RET"  is bhi_op_ctl=0xE00F  { AieControlOp(); }   # TODO: pc = lr
+CTLSLOT: "NOPX" is bhi_op_ctl=0xFFFF  { }
+CTLSLOT: "x?"   is bhi_op_ctl         { }
+
+# ----------------------------------------------------------------------------
+# Scalar-slot sub-table.
+# ----------------------------------------------------------------------------
+SSLOT: "SADD" is blo_op_s=0x100  { AieScalarOp(); }
+SSLOT: "SSUB" is blo_op_s=0x101  { AieScalarOp(); }
+SSLOT: "NOPS" is blo_op_s=0xFFF  { }
+SSLOT: "s?"   is blo_op_s        { }
+
+# ----------------------------------------------------------------------------
+# Scalar-MUL-slot sub-table.
+# ----------------------------------------------------------------------------
+MSLOT: "MUL"  is blo_op_m=0x0200  { AieScalarOp(); }
+MSLOT: "MAC"  is blo_op_m=0x0201  { AieScalarOp(); }
+MSLOT: "NOPM" is blo_op_m=0xFFFF  { }
+MSLOT: "m?"   is blo_op_m         { }
+
+# ----------------------------------------------------------------------------
+# Top-level bundle constructor.
+# Decodes one 128-bit (16-byte) packet by combining one constructor from
+# each slot table. The on-screen disassembly looks like
+#     SADD ; MUL ; VMAC ; LDA ; LDB ; STA ; J
+# which mirrors the AM009 multi-slot assembly syntax.
+# ----------------------------------------------------------------------------
+:SSLOT" ; "MSLOT" ; "VSLOT" ; "ASLOT" ; "BSLOT" ; "CSLOT" ; "CTLSLOT
+    is SSLOT & MSLOT & VSLOT & ASLOT & BSLOT & CSLOT & CTLSLOT
+{
+    AieBundleStart();
+    build SSLOT;
+    build MSLOT;
+    build VSLOT;
+    build ASLOT;
+    build BSLOT;
+    build CSLOT;
+    build CTLSLOT;
+    AieBundleEnd();
+}

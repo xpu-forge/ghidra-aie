@@ -1,0 +1,95 @@
+# ============================================================================
+# AMD Xilinx Versal AI Engine-2 (AIE-2) — SLEIGH specification
+#
+# Status: SCAFFOLD with documented instruction stubs. AIE-2 is the
+# generation shipping inside Ryzen AI / NPU and the AI Edge Series; it
+# extends AIE-ML with a full FP32 vector MAC path and additional control /
+# stream features.
+#
+# Deltas from AIE-ML:
+#   - FP32 vector MAC added (VMAC_FP32 / VADD_FP32 surface in UG1076).
+#   - Wider stream/cascade interfaces; additional lock/event ops.
+#   - Accumulator banks deeper — exact widths TODO until pinned from AM009.
+# ============================================================================
+
+@include "aie_base.sinc"
+
+define token bundle_lo(64)
+    blo        = (0,63)
+    blo_op_s   = (0,11)
+    blo_op_v   = (16,31)
+    blo_op_m   = (32,47)
+;
+
+define token bundle_hi(64)
+    bhi        = (0,63)
+    bhi_op_a   = (0,15)
+    bhi_op_b   = (16,31)
+    bhi_op_c   = (32,47)
+    bhi_op_ctl = (48,63)
+;
+
+# Vector slot — AIE-2 adds FP32 paths on top of AIE-ML's INT8/BF16.
+VSLOT: "VMAC"       is blo_op_v=0x0000   { AieVMac(); }
+VSLOT: "VADD"       is blo_op_v=0x0001   { AieVAdd(); }
+VSLOT: "VSUB"       is blo_op_v=0x0002   { AieVSub(); }
+VSLOT: "VBROADCAST" is blo_op_v=0x0003   { AieVBroadcast(); }
+VSLOT: "VMAC_BF16"  is blo_op_v=0x0010   { AieVMac(); }   # TODO: BF16 path
+VSLOT: "VMAC_I8"    is blo_op_v=0x0011   { AieVMac(); }   # TODO: INT8 path
+VSLOT: "VMAC_FP32"  is blo_op_v=0x0012   { AieVMac(); }   # TODO: FP32 path (AIE-2)
+VSLOT: "VADD_FP32"  is blo_op_v=0x0013   { AieVAdd(); }   # TODO: FP32 path (AIE-2)
+VSLOT: "VSHUFFLE"   is blo_op_v=0x0020   { AieVAdd();  }
+VSLOT: "VREDUCE"    is blo_op_v=0x0021   { AieVAdd();  }
+VSLOT: "VMIN"       is blo_op_v=0x0030   { AieVAdd();  }
+VSLOT: "VMAX"       is blo_op_v=0x0031   { AieVAdd();  }
+VSLOT: "NOPV"       is blo_op_v=0xFFFF   { }
+VSLOT: "v?"         is blo_op_v          { AieScalarOp(); }
+
+ASLOT: "LDA"        is bhi_op_a=0x1000  { AieLoad(); }
+ASLOT: "GETSS"      is bhi_op_a=0x1800  { AieStreamGet(); }   # AIE-2: stream get
+ASLOT: "NOPA"       is bhi_op_a=0xFFFF  { }
+ASLOT: "a?"         is bhi_op_a         { }
+
+BSLOT: "LDB"        is bhi_op_b=0x1100  { AieLoad(); }
+BSLOT: "NOPB"       is bhi_op_b=0xFFFF  { }
+BSLOT: "b?"         is bhi_op_b         { }
+
+CSLOT: "STA"        is bhi_op_c=0x2000  { AieStore(); }
+CSLOT: "PUTSS"      is bhi_op_c=0x2800  { AieStreamPut(); }   # AIE-2: stream put
+CSLOT: "NOPC"       is bhi_op_c=0xFFFF  { }
+CSLOT: "c?"         is bhi_op_c         { }
+
+CTLSLOT: "J"        is bhi_op_ctl=0xE000  { AieControlOp(); }
+CTLSLOT: "JL"       is bhi_op_ctl=0xE001  { AieControlOp(); }
+CTLSLOT: "JZ"       is bhi_op_ctl=0xE002  { AieControlOp(); }
+CTLSLOT: "JNZ"      is bhi_op_ctl=0xE003  { AieControlOp(); }
+CTLSLOT: "RET"      is bhi_op_ctl=0xE00F  { AieControlOp(); }
+CTLSLOT: "ACQ"      is bhi_op_ctl=0xE100  { AieLockAcquire(); }
+CTLSLOT: "REL"      is bhi_op_ctl=0xE101  { AieLockRelease(); }
+CTLSLOT: "EVENT"    is bhi_op_ctl=0xE200  { AieEventOp(); }
+CTLSLOT: "NOPX"     is bhi_op_ctl=0xFFFF  { }
+CTLSLOT: "x?"       is bhi_op_ctl         { }
+
+SSLOT: "SADD"       is blo_op_s=0x100  { AieScalarOp(); }
+SSLOT: "SSUB"       is blo_op_s=0x101  { AieScalarOp(); }
+SSLOT: "NOPS"       is blo_op_s=0xFFF  { }
+SSLOT: "s?"         is blo_op_s        { }
+
+MSLOT: "MUL"        is blo_op_m=0x0200  { AieScalarOp(); }
+MSLOT: "MAC"        is blo_op_m=0x0201  { AieScalarOp(); }
+MSLOT: "NOPM"       is blo_op_m=0xFFFF  { }
+MSLOT: "m?"         is blo_op_m         { }
+
+:SSLOT" ; "MSLOT" ; "VSLOT" ; "ASLOT" ; "BSLOT" ; "CSLOT" ; "CTLSLOT
+    is SSLOT & MSLOT & VSLOT & ASLOT & BSLOT & CSLOT & CTLSLOT
+{
+    AieBundleStart();
+    build SSLOT;
+    build MSLOT;
+    build VSLOT;
+    build ASLOT;
+    build BSLOT;
+    build CSLOT;
+    build CTLSLOT;
+    AieBundleEnd();
+}

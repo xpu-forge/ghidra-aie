@@ -1,0 +1,139 @@
+# ============================================================================
+# AMD Xilinx Versal AI Engine (AIE) — Base SLEIGH definitions
+# Shared across AIE-1, AIE-ML, AIE-2 variants.
+#
+# Status: SCAFFOLD with documented stubs. Unlike the proprietary ML
+# accelerators in the sister repos (ghidra-cuda / ghidra-tpu / etc.), the
+# AIE ISA is publicly described in:
+#   - AM009  : Versal AI Engine Architecture Manual
+#   - UG1076 : Vitis Unified Software Platform - AI Engine Tools
+#   - UG1079 : Versal AI Engine Programming Guide (newer revs)
+#
+# This base file pins down the architectural shape that those documents
+# describe; per-variant .slaspec files add the real instruction encodings.
+#
+# Architectural shape (per AM009):
+#   - 32-bit little-endian tile processor.
+#   - VLIW: each program-memory line is a 128-bit bundle issued in one cycle
+#     across multiple functional-unit slots (scalar ALU, scalar MUL/MAC,
+#     vector ALU/MAC, two load AGUs, one store AGU, and a control slot).
+#     AM009 documents formats often referred to as "NOPA / NOPB / NOPS /
+#     NOPM / NOPV" — one no-op constructor per slot.
+#   - Scalar register file: r0..r15 (32-bit GPRs).
+#   - Pointer regs: p0..p7 (32-bit address regs feeding AGUs).
+#   - Modifier regs: m0..m7 (post-increment / stride values for AGUs).
+#   - Vector regs: v0..v15. Width is per-generation:
+#       AIE-1  : 512-bit vector regs (also viewed as VL/VH halves)
+#       AIE-ML : 1024-bit (vector path widened for INT8/BF16)
+#       AIE-2  : 1024-bit (FP32 added, similar topology to AIE-ML)
+#     We size them at the largest (1024-bit = 128 bytes) here; AIE-1 ignores
+#     the upper half.
+#   - Accumulator regs: aml0..aml7 ("aml" = accumulator, ML-class width).
+#     AIE-1 accumulators are 384-bit (48-bit x 8 lanes). AIE-ML/AIE-2
+#     extend this for wider MAC chains. Modeled here at a placeholder
+#     width — confirm per generation. TODO: pin per-gen widths.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Endianness / alignment
+# ----------------------------------------------------------------------------
+define endian=little;
+define alignment=4;
+
+# ----------------------------------------------------------------------------
+# Address spaces
+#   global : program memory view used by Ghidra (code lives here)
+#   dmem   : Data Memory (per-tile 32 KiB / 64 KiB scratchpad in AIE-1/ML)
+#   pmem   : Program Memory (instruction store, 16 KiB in AIE-1)
+#   stream : AXI-Stream interconnect endpoints (mapped registers / FIFOs)
+#   register: register file backing
+# ----------------------------------------------------------------------------
+define space global   type=ram_space size=4 default;
+define space dmem     type=ram_space size=4;
+define space pmem     type=ram_space size=4;
+define space stream   type=ram_space size=4;
+define space register type=ram_space size=4;
+
+# ----------------------------------------------------------------------------
+# Special / control registers
+# ----------------------------------------------------------------------------
+define register offset=0x0000 size=4 [
+    pc lr sp sr  fc ls le lc
+];
+
+# ----------------------------------------------------------------------------
+# Scalar GPRs r0..r15 (AM009: scalar register file is 16 32-bit GPRs)
+# ----------------------------------------------------------------------------
+define register offset=0x0040 size=4 [
+    r0  r1  r2  r3  r4  r5  r6  r7
+    r8  r9  r10 r11 r12 r13 r14 r15
+];
+
+# ----------------------------------------------------------------------------
+# Pointer registers p0..p7 (address generation unit base)
+# ----------------------------------------------------------------------------
+define register offset=0x0100 size=4 [
+    p0 p1 p2 p3 p4 p5 p6 p7
+];
+
+# ----------------------------------------------------------------------------
+# Modifier registers m0..m7 (post-increment / stride values)
+# ----------------------------------------------------------------------------
+define register offset=0x0140 size=4 [
+    m0 m1 m2 m3 m4 m5 m6 m7
+];
+
+# ----------------------------------------------------------------------------
+# Vector registers v0..v15.
+# Sized at 128 bytes (1024-bit) — the AIE-ML / AIE-2 width. AIE-1 has
+# 512-bit vectors; per-variant slaspecs should view only the low half.
+# TODO: pin AIE-1 to a 512-bit (64-byte) view via subregister aliasing once
+# operand encodings are wired through.
+# ----------------------------------------------------------------------------
+define register offset=0x0200 size=128 [
+    v0  v1  v2  v3  v4  v5  v6  v7
+    v8  v9  v10 v11 v12 v13 v14 v15
+];
+
+# ----------------------------------------------------------------------------
+# Accumulator registers aml0..aml7.
+# Placeholder width: 128 bytes (matches widest documented AIE-2 accumulator
+# bank). AIE-1's 384-bit "AM" accumulators occupy a subset. AIE-ML widens
+# them for chained MACs.
+# TODO: pin per-gen accumulator widths from AM009 (could not confirm exact
+# byte counts from training data for AIE-ML and AIE-2 — left as 128 bytes
+# here so the SLEIGH compiler is happy).
+# ----------------------------------------------------------------------------
+define register offset=0x0C00 size=128 [
+    aml0 aml1 aml2 aml3 aml4 aml5 aml6 aml7
+];
+
+# ----------------------------------------------------------------------------
+# Context register for SLEIGH context tracking.
+# ----------------------------------------------------------------------------
+define register offset=0x1400 size=4 contextreg;
+
+define context contextreg
+    phase=(0,0) noflow
+;
+
+# ----------------------------------------------------------------------------
+# Pcodeops representing AIE-specific semantics that are not modelable
+# inline at this scaffold stage. Per-variant slaspecs refine these into
+# real constructors as operand encodings are pinned down.
+# ----------------------------------------------------------------------------
+define pcodeop AieBundleStart;   # marks beginning of a 128-bit VLIW bundle
+define pcodeop AieBundleEnd;     # marks end of a 128-bit VLIW bundle
+define pcodeop AieVMac;          # vector multiply-accumulate (V slot)
+define pcodeop AieVAdd;          # vector add (V slot)
+define pcodeop AieVSub;          # vector subtract (V slot)
+define pcodeop AieVBroadcast;    # broadcast scalar -> vector lanes
+define pcodeop AieLoad;          # AGU load (LDA / LDB / LDC slots)
+define pcodeop AieStore;         # AGU store (ST slot)
+define pcodeop AieStreamGet;     # blocking read from AXI-Stream input port
+define pcodeop AieStreamPut;     # blocking write to AXI-Stream output port
+define pcodeop AieEventOp;       # event raise / wait
+define pcodeop AieLockAcquire;   # tile-DMA lock acquire
+define pcodeop AieLockRelease;   # tile-DMA lock release
+define pcodeop AieScalarOp;      # scalar ALU op placeholder (S slot)
+define pcodeop AieControlOp;     # control-slot op placeholder
