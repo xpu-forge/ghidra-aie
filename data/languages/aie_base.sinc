@@ -2,36 +2,38 @@
 # AMD Xilinx Versal AI Engine (AIE) — Base SLEIGH definitions
 # Shared across AIE-1, AIE-ML, AIE-2 variants.
 #
-# Status: SCAFFOLD with documented stubs. Unlike the proprietary ML
-# accelerators in the sister repos (ghidra-cuda / ghidra-tpu / etc.), the
-# AIE ISA is publicly described in:
-#   - AM009  : Versal AI Engine Architecture Manual
+# References:
+#   - AM009  : Versal AI Engine Architecture Manual (AMD/Xilinx, public)
 #   - UG1076 : Vitis Unified Software Platform - AI Engine Tools
-#   - UG1079 : Versal AI Engine Programming Guide (newer revs)
+#   - UG1079 : Versal AI Engine Programming Guide
+#   - github.com/Xilinx/aie-rt   : AIE runtime library (encoder hints)
+#   - github.com/Xilinx/aie_api  : AIE C/C++ intrinsic API
 #
-# This base file pins down the architectural shape that those documents
-# describe; per-variant .slaspec files add the real instruction encodings.
+# Architectural shape (AM009):
+#   - 32-bit little-endian VLIW tile processor.
+#   - 128-bit (16-byte) VLIW bundle issued per cycle across 7 slots:
+#         S    : scalar ALU / control flow (M1 — this Phase)
+#         M    : scalar MUL / MAC          (M4 — future)
+#         V    : SIMD vector / VPU         (M3 — future)
+#         A    : load AGU 0 (LDA)          (M2 — future)
+#         B    : load AGU 1 (LDB)          (M2 — future)
+#         C    : store AGU (STA)           (M2 — future)
+#         CTL  : control / branch helper   (M1 — partial, this Phase)
+#   - Scalar GPR file r0..r15 (32-bit).
+#   - Pointer regs p0..p7 + modifier regs m0..m7 (AGU).
+#   - Vector regs v0..v15, accumulator regs aml0..aml7.
 #
-# Architectural shape (per AM009):
-#   - 32-bit little-endian tile processor.
-#   - VLIW: each program-memory line is a 128-bit bundle issued in one cycle
-#     across multiple functional-unit slots (scalar ALU, scalar MUL/MAC,
-#     vector ALU/MAC, two load AGUs, one store AGU, and a control slot).
-#     AM009 documents formats often referred to as "NOPA / NOPB / NOPS /
-#     NOPM / NOPV" — one no-op constructor per slot.
-#   - Scalar register file: r0..r15 (32-bit GPRs).
-#   - Pointer regs: p0..p7 (32-bit address regs feeding AGUs).
-#   - Modifier regs: m0..m7 (post-increment / stride values for AGUs).
-#   - Vector regs: v0..v15. Width is per-generation:
-#       AIE-1  : 512-bit vector regs (also viewed as VL/VH halves)
-#       AIE-ML : 1024-bit (vector path widened for INT8/BF16)
-#       AIE-2  : 1024-bit (FP32 added, similar topology to AIE-ML)
-#     We size them at the largest (1024-bit = 128 bytes) here; AIE-1 ignores
-#     the upper half.
-#   - Accumulator regs: aml0..aml7 ("aml" = accumulator, ML-class width).
-#     AIE-1 accumulators are 384-bit (48-bit x 8 lanes). AIE-ML/AIE-2
-#     extend this for wider MAC chains. Modeled here at a placeholder
-#     width — confirm per generation. TODO: pin per-gen widths.
+# This file owns: address spaces, registers, the 128-bit bundle token map,
+# the bit-field declarations used by all topic .sinc files, the shared
+# operand sub-tables, and the pcodeops representing unmodeled hardware
+# effects. Per-slot constructors live in the topic .sinc files:
+#   aie_scalar.sinc   (S slot — M1 deliverable)
+#   aie_flow.sinc     (S/CTL slot flow ops — M1 deliverable)
+#   aie_alu.sinc      (S slot arithmetic — M1 deliverable)
+#   aie_float.sinc    (V slot float MAC stub — M3 future)
+#   aie_vector.sinc   (V slot — M3 future)
+#   aie_memory.sinc   (M/A/B/C slot loads/stores — M2 future)
+#   aie_misc.sinc     (events, locks, stream — partial M1)
 # ============================================================================
 
 # ----------------------------------------------------------------------------
@@ -42,27 +44,26 @@ define alignment=4;
 
 # ----------------------------------------------------------------------------
 # Address spaces
-#   global : program memory view used by Ghidra (code lives here)
-#   dmem   : Data Memory (per-tile 32 KiB / 64 KiB scratchpad in AIE-1/ML)
-#   pmem   : Program Memory (instruction store, 16 KiB in AIE-1)
-#   stream : AXI-Stream interconnect endpoints (mapped registers / FIFOs)
+#   ram     : program memory (default) — Ghidra needs this to live in the
+#             default space so instructions resolve normally.
+#   dmem    : per-tile data memory (32 KiB / 64 KiB depending on generation)
+#   stream  : AXI-Stream interconnect endpoints
 #   register: register file backing
 # ----------------------------------------------------------------------------
-define space global   type=ram_space size=4 default;
+define space ram      type=ram_space size=4 default;
 define space dmem     type=ram_space size=4;
-define space pmem     type=ram_space size=4;
 define space stream   type=ram_space size=4;
-define space register type=ram_space size=4;
+define space register type=register_space size=4;
 
 # ----------------------------------------------------------------------------
-# Special / control registers
+# Special / control registers (AM009 control register set)
 # ----------------------------------------------------------------------------
 define register offset=0x0000 size=4 [
-    pc lr sp sr  fc ls le lc
+    pc  lr  sp  sr   fc  ls  le  lc
 ];
 
 # ----------------------------------------------------------------------------
-# Scalar GPRs r0..r15 (AM009: scalar register file is 16 32-bit GPRs)
+# Scalar GPRs r0..r15 (AM009 scalar register file; 16 x 32-bit)
 # ----------------------------------------------------------------------------
 define register offset=0x0040 size=4 [
     r0  r1  r2  r3  r4  r5  r6  r7
@@ -70,14 +71,14 @@ define register offset=0x0040 size=4 [
 ];
 
 # ----------------------------------------------------------------------------
-# Pointer registers p0..p7 (address generation unit base)
+# Pointer registers p0..p7 (AGU base)
 # ----------------------------------------------------------------------------
 define register offset=0x0100 size=4 [
     p0 p1 p2 p3 p4 p5 p6 p7
 ];
 
 # ----------------------------------------------------------------------------
-# Modifier registers m0..m7 (post-increment / stride values)
+# Modifier registers m0..m7 (AGU post-increment / stride)
 # ----------------------------------------------------------------------------
 define register offset=0x0140 size=4 [
     m0 m1 m2 m3 m4 m5 m6 m7
@@ -96,13 +97,8 @@ define register offset=0x0200 size=128 [
 ];
 
 # ----------------------------------------------------------------------------
-# Accumulator registers aml0..aml7.
-# Placeholder width: 128 bytes (matches widest documented AIE-2 accumulator
-# bank). AIE-1's 384-bit "AM" accumulators occupy a subset. AIE-ML widens
-# them for chained MACs.
-# TODO: pin per-gen accumulator widths from AM009 (could not confirm exact
-# byte counts from training data for AIE-ML and AIE-2 — left as 128 bytes
-# here so the SLEIGH compiler is happy).
+# Accumulator registers aml0..aml7. Placeholder 128-byte width.
+# TODO: pin per-gen accumulator widths from AM009.
 # ----------------------------------------------------------------------------
 define register offset=0x0C00 size=128 [
     aml0 aml1 aml2 aml3 aml4 aml5 aml6 aml7
@@ -117,23 +113,108 @@ define context contextreg
     phase=(0,0) noflow
 ;
 
+# ============================================================================
+# Bundle tokens — 128-bit VLIW packet split across four 32-bit tokens
+#
+# SLEIGH tokens are limited to 64 bits; the intelgpu repo follows the same
+# pattern (four dword tokens for a 128-bit Intel GPU instruction). Each
+# constructor MUST consume all four tokens for the bundle to advance 16
+# bytes.
+#
+# Slot bit-positions (per AM009 "Instruction Formats" section). The exact
+# bit ranges depend on the bundle format code; the placements below are the
+# common case used for "scalar-only" bundles (the M1 family) where the V,
+# M, A, B, C slots are nop and the S + CTL slots carry the live op.
+#
+# tok0: low 32 bits — S slot opcode + S slot operands (Rd, Rs/imm)
+# tok1: next 32 bits — M slot opcode + M slot operands (NOPs in M1)
+# tok2: next 32 bits — V slot opcode (NOPs in M1)
+# tok3: high 32 bits — A/B/C/CTL slots packed (CTL carries branch target)
+#
+# TODO: AM009 documents multiple bundle formats (e.g. F0..F7). The "all-NOP-
+# except-S-slot" sub-format used here is sometimes called the "S-only
+# scalar" format. When wider formats are added (M2+), introduce a
+# `bundle_fmt` context field and switch on it.
+# ============================================================================
+
+define token tok0(32)
+    tok0_full     = (0,31)
+    s_op          = (0,7)         # TODO: AM009 verify S-slot opcode bit range
+    s_rd          = (8,11)        # S-slot destination GPR index (r0..r15)
+    s_rs          = (12,15)       # S-slot source GPR index
+    s_imm12       = (16,27)       # S-slot 12-bit immediate (MOVS / EVENT)
+    s_imm12_sx    = (16,27) signed
+    s_format      = (28,31)       # bundle format selector
+;
+
+define token tok1(32)
+    tok1_full     = (0,31)
+    m_op          = (0,15)        # TODO: AM009 verify M-slot opcode bit range
+    m_field       = (16,31)
+;
+
+define token tok2(32)
+    tok2_full     = (0,31)
+    v_op          = (0,15)        # TODO: AM009 verify V-slot opcode bit range
+    v_field       = (16,31)
+;
+
+define token tok3(32)
+    tok3_full     = (0,31)
+    a_op          = (0,7)         # TODO: AM009 verify A-slot opcode bit range
+    b_op          = (8,15)        # TODO: AM009 verify B-slot opcode bit range
+    c_op          = (16,23)       # TODO: AM009 verify C-slot opcode bit range
+    ctl_op        = (24,27)       # CTL slot opcode (J/JL/JZ/JNZ/RET/EVENT/DONE)
+    ctl_cond_rs   = (28,31)       # condition source GPR for JZ/JNZ
+;
+
 # ----------------------------------------------------------------------------
-# Pcodeops representing AIE-specific semantics that are not modelable
-# inline at this scaffold stage. Per-variant slaspecs refine these into
-# real constructors as operand encodings are pinned down.
+# Attach scalar register names to S-slot register fields.
+# AM009 scalar register file is r0..r15 (4-bit index).
 # ----------------------------------------------------------------------------
+attach variables [ s_rd s_rs ctl_cond_rs ] [
+    r0  r1  r2  r3  r4  r5  r6  r7
+    r8  r9  r10 r11 r12 r13 r14 r15
+];
+
+# ----------------------------------------------------------------------------
+# Shared display sub-tables.
+# ----------------------------------------------------------------------------
+
+# 12-bit immediate display (zero-extended)
+Imm12: "#"^s_imm12  is s_imm12  { local tmp:4 = s_imm12; export tmp; }
+
+# 12-bit immediate display (sign-extended) — used by relative jumps
+SImm12: "#"^s_imm12_sx  is s_imm12_sx  { local tmp:4 = s_imm12_sx; export tmp; }
+
+# Branch target = pc + signed(s_imm12) * 16  (16-byte bundle stride).
+# The disassembly action stores the absolute target so Ghidra can show a
+# symbolic label; the semantic action exports the same value for goto/call.
+BrTarget: target  is s_imm12_sx  [ target = inst_next + (s_imm12_sx * 16); ]
+{
+    local t:4 = inst_next + (s_imm12_sx * 16);
+    export t;
+}
+
+# ============================================================================
+# Pcodeops — unmodeled hardware effects exposed as opaque calls so the
+# decompiler treats them as observable side effects.
+# ============================================================================
 define pcodeop AieBundleStart;   # marks beginning of a 128-bit VLIW bundle
 define pcodeop AieBundleEnd;     # marks end of a 128-bit VLIW bundle
 define pcodeop AieVMac;          # vector multiply-accumulate (V slot)
 define pcodeop AieVAdd;          # vector add (V slot)
 define pcodeop AieVSub;          # vector subtract (V slot)
 define pcodeop AieVBroadcast;    # broadcast scalar -> vector lanes
-define pcodeop AieLoad;          # AGU load (LDA / LDB / LDC slots)
-define pcodeop AieStore;         # AGU store (ST slot)
+define pcodeop AieLoad;          # AGU load (LDA / LDB)
+define pcodeop AieStore;         # AGU store (STA)
 define pcodeop AieStreamGet;     # blocking read from AXI-Stream input port
 define pcodeop AieStreamPut;     # blocking write to AXI-Stream output port
-define pcodeop AieEventOp;       # event raise / wait
+define pcodeop AieEvent;         # raise architectural event
+define pcodeop AieDone;          # signal tile-program completion
 define pcodeop AieLockAcquire;   # tile-DMA lock acquire
 define pcodeop AieLockRelease;   # tile-DMA lock release
-define pcodeop AieScalarOp;      # scalar ALU op placeholder (S slot)
-define pcodeop AieControlOp;     # control-slot op placeholder
+define pcodeop AieScalarOp;      # generic unmodeled scalar op (placeholder)
+define pcodeop AieControlOp;     # generic unmodeled control op (placeholder)
+define pcodeop AieEventOp;       # generic unmodeled event op (placeholder)
+define pcodeop AieNop;            # explicit slot no-op marker

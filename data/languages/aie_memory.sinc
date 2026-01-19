@@ -1,0 +1,25 @@
+# ============================================================================
+# AIE — M2 deliverable (FUTURE): A/B/C slot memory ops
+#
+# Status: SCAFFOLD. The A and B slots dispatch load AGUs (LDA, LDB) and the
+# C slot dispatches the store AGU (STA). Each AGU uses a pointer register
+# (p0..p7) and an optional modifier register (m0..m7) for post-increment
+# / strided access patterns.
+#
+# M2 deliverables (per PLAN.md):
+#
+#   LDA Vd, [p_n]            — load 256-bit into vector reg from p_n
+#   LDA Vd, [p_n], m_k       — load with post-increment by m_k
+#   LDB Vd, [p_n]            — symmetric (load AGU B)
+#   STA [p_n], Vs            — store vector reg to memory
+#   STA [p_n], Vs, m_k       — store with post-increment
+#   PADD p_n, m_k            — pointer-add (AGU helper)
+#
+# AM009 encodes the load/store opcode in `a_op` / `b_op` / `c_op` (8 bits
+# each in tok3 of the current bundle layout). The pointer index, modifier
+# index, and vector register index live elsewhere in the bundle and are
+# not yet pinned.
+#
+# This file currently exports no constructors; the bundle-level slaspec
+# emits a fixed NOP for these slots until M2.
+# ============================================================================

@@ -1,0 +1,20 @@
+# ============================================================================
+# AIE — miscellaneous slot ops (events / locks / stream-IO scaffolding)
+#
+# Status: SCAFFOLD. M1 covers EVENT and DONE inline in aie_scalar.sinc
+# because those mnemonics fire from the S slot. Future additions
+# (lock acquire / release, AXI-Stream get/put, cascade plumbing) are
+# documented here so the structure is ready when operand encodings land.
+#
+# Future M2/M5 additions modeled via aie_base.sinc pcodeops:
+#
+#   ACQ  lock_id                 — AieLockAcquire(lock_id)
+#   REL  lock_id                 — AieLockRelease(lock_id)
+#   GETSS Rd, port               — AieStreamGet(port)  -> Rd
+#   PUTSS port, Rs               — AieStreamPut(port, Rs)
+#
+# AIE-2 also adds dedicated cascade-stream and event-broadcast ops; those
+# will live in `aie_aie2.sinc` once pinned.
+#
+# This file currently exports no constructors.
+# ============================================================================

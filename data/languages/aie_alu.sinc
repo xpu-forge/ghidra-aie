@@ -1,0 +1,23 @@
+# ============================================================================
+# AIE — scalar ALU (M slot scalar MUL/MAC + S slot arithmetic extension)
+#
+# Status: SCAFFOLD. The M1 milestone covers control-flow / data-movement
+# scalar ops (aie_scalar.sinc). True scalar arithmetic (ADDS, SUBS, ANDS,
+# ORS, XORS, SHLS, SHRS, MULS, MACS) lands in M4 alongside the MAC
+# pipeline.
+#
+# This file currently contains no live constructors so the SOP table from
+# aie_scalar.sinc remains the only S-slot decoder. Future additions:
+#
+#   ADDS Rd, Rs, Rt        — register add
+#   ADDS Rd, Rs, #imm      — add immediate
+#   SUBS Rd, Rs, Rt        — register subtract
+#   ANDS / ORS / XORS      — bitwise
+#   SHLS / SHRS / ASRS     — shifts
+#   MULS Rd, Rs, Rt        — scalar multiply (M slot)
+#   MACS Rd, Rs, Rt        — scalar multiply-accumulate (M slot)
+#
+# These will be wired against the AM009 "Scalar ALU" and "Scalar
+# Multiplier" tables once the M slot bundle format is pinned. The encoding
+# uses s_op = 0x20..0x3F per AM009 (TODO: verify).
+# ============================================================================

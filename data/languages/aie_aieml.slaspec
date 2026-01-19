@@ -1,88 +1,30 @@
 # ============================================================================
 # AMD Xilinx Versal AI Engine-ML (AIE-ML) — SLEIGH specification
 #
-# Status: SCAFFOLD with documented instruction stubs (mirrors AIE-1; the
-# vector path widens and adds INT8 + BFloat16 MAC modes per AM009).
+# Phase 2 restructure: shell file mirroring aie_aie1.slaspec. AIE-ML deltas
+# (1024-bit vectors, INT8/BF16 vector MAC paths) live in `aie_aieml.sinc`
+# (TODO — created once operand fields are pinned). Until then the M1
+# scalar + flow constructors are shared.
 #
-# Deltas from AIE-1:
-#   - Vector registers widened to 1024-bit (vs 512-bit on AIE-1).
-#   - INT8 and BF16 vector MAC paths added; FP32 MAC remains absent.
-#   - Accumulator banks widened — exact AM009 width TODO.
-#   - New "vector permute" and reduce-tree intrinsics surface in UG1076
-#     as VSHUFFLE, VREDUCE_ADD, VMIN/VMAX (still tagged TODO below).
+# References: AM009, UG1076.
 # ============================================================================
 
 @include "aie_base.sinc"
+@include "aie_scalar.sinc"
+@include "aie_alu.sinc"
+@include "aie_flow.sinc"
+@include "aie_memory.sinc"
+@include "aie_vector.sinc"
+@include "aie_float.sinc"
+@include "aie_misc.sinc"
 
-define token bundle_lo(64)
-    blo        = (0,63)
-    blo_op_s   = (0,11)
-    blo_op_v   = (16,31)
-    blo_op_m   = (32,47)
-;
-
-define token bundle_hi(64)
-    bhi        = (0,63)
-    bhi_op_a   = (0,15)
-    bhi_op_b   = (16,31)
-    bhi_op_c   = (32,47)
-    bhi_op_ctl = (48,63)
-;
-
-# Vector slot — AIE-ML widens MAC paths to INT8 / BF16. Mnemonics from UG1076.
-VSLOT: "VMAC"       is blo_op_v=0x0000   { AieVMac(); }
-VSLOT: "VADD"       is blo_op_v=0x0001   { AieVAdd(); }
-VSLOT: "VSUB"       is blo_op_v=0x0002   { AieVSub(); }
-VSLOT: "VBROADCAST" is blo_op_v=0x0003   { AieVBroadcast(); }
-VSLOT: "VMAC_BF16"  is blo_op_v=0x0010   { AieVMac(); }   # TODO: BF16 path
-VSLOT: "VMAC_I8"    is blo_op_v=0x0011   { AieVMac(); }   # TODO: INT8 path
-VSLOT: "VSHUFFLE"   is blo_op_v=0x0020   { AieVAdd();  }  # TODO: real semantics
-VSLOT: "VREDUCE"    is blo_op_v=0x0021   { AieVAdd();  }  # TODO: real semantics
-VSLOT: "VMIN"       is blo_op_v=0x0030   { AieVAdd();  }  # TODO
-VSLOT: "VMAX"       is blo_op_v=0x0031   { AieVAdd();  }  # TODO
-VSLOT: "NOPV"       is blo_op_v=0xFFFF   { }
-VSLOT: "v?"         is blo_op_v          { AieScalarOp(); }
-
-ASLOT: "LDA"  is bhi_op_a=0x1000  { AieLoad(); }
-ASLOT: "NOPA" is bhi_op_a=0xFFFF  { }
-ASLOT: "a?"   is bhi_op_a         { }
-
-BSLOT: "LDB"  is bhi_op_b=0x1100  { AieLoad(); }
-BSLOT: "NOPB" is bhi_op_b=0xFFFF  { }
-BSLOT: "b?"   is bhi_op_b         { }
-
-CSLOT: "STA"  is bhi_op_c=0x2000  { AieStore(); }
-CSLOT: "NOPC" is bhi_op_c=0xFFFF  { }
-CSLOT: "c?"   is bhi_op_c         { }
-
-CTLSLOT: "J"    is bhi_op_ctl=0xE000  { AieControlOp(); }
-CTLSLOT: "JL"   is bhi_op_ctl=0xE001  { AieControlOp(); }
-CTLSLOT: "JZ"   is bhi_op_ctl=0xE002  { AieControlOp(); }
-CTLSLOT: "JNZ"  is bhi_op_ctl=0xE003  { AieControlOp(); }
-CTLSLOT: "RET"  is bhi_op_ctl=0xE00F  { AieControlOp(); }
-CTLSLOT: "NOPX" is bhi_op_ctl=0xFFFF  { }
-CTLSLOT: "x?"   is bhi_op_ctl         { }
-
-SSLOT: "SADD" is blo_op_s=0x100  { AieScalarOp(); }
-SSLOT: "SSUB" is blo_op_s=0x101  { AieScalarOp(); }
-SSLOT: "NOPS" is blo_op_s=0xFFF  { }
-SSLOT: "s?"   is blo_op_s        { }
-
-MSLOT: "MUL"  is blo_op_m=0x0200  { AieScalarOp(); }
-MSLOT: "MAC"  is blo_op_m=0x0201  { AieScalarOp(); }
-MSLOT: "NOPM" is blo_op_m=0xFFFF  { }
-MSLOT: "m?"   is blo_op_m         { }
-
-:SSLOT" ; "MSLOT" ; "VSLOT" ; "ASLOT" ; "BSLOT" ; "CSLOT" ; "CTLSLOT
-    is SSLOT & MSLOT & VSLOT & ASLOT & BSLOT & CSLOT & CTLSLOT
+# Scalar-only bundle: S-slot op, all other slots NOP.
+:^SOP    is s_format=0 & SOP ; tok1_full=0 ; tok2_full=0 ; tok3_full=0
 {
     AieBundleStart();
-    build SSLOT;
-    build MSLOT;
-    build VSLOT;
-    build ASLOT;
-    build BSLOT;
-    build CSLOT;
-    build CTLSLOT;
+    build SOP;
     AieBundleEnd();
 }
+
+# Flow bundles (J/JL/JZ/JNZ/RET) are emitted as top-level constructors in
+# aie_flow.sinc.

@@ -1,0 +1,32 @@
+# ============================================================================
+# AIE — M3 deliverable (FUTURE): V slot vector / VPU ops
+#
+# Status: SCAFFOLD. The V slot dispatches the AIE "VPU" — a SIMD vector
+# unit whose width and supported data types vary per generation:
+#
+#   AIE-1   : 512-bit vectors, INT16/INT32/CINT16/FP32
+#   AIE-ML  : 1024-bit vectors, INT8/INT16/BF16 paths added
+#   AIE-2   : 1024-bit vectors, FP32 vector MAC added
+#
+# M3 will define the headline VPU ops modeled as opaque pcodeops (so the
+# decompiler treats them as side-effecting calls):
+#
+#   VADD Vd, Vs, Vt              — vector add
+#   VSUB Vd, Vs, Vt              — vector subtract
+#   VMAC AML_d, Vs, Vt           — vector multiply-accumulate
+#   VBROADCAST Vd, Rs            — broadcast scalar into all lanes
+#   VSHUFFLE Vd, Vs, idx         — permute
+#   VREDUCE_ADD Rd, Vs           — horizontal reduction
+#   VMIN / VMAX                  — saturating / clamped ops
+#
+# Per-generation extensions:
+#
+#   AIE-ML : VMAC_I8, VMAC_BF16
+#   AIE-2  : VMAC_FP32, VADD_FP32
+#
+# The current bundle layout reserves bits [0,15] of tok2 (v_op) for the
+# V-slot opcode. The vector operand fields are not yet pinned.
+#
+# This file currently exports no constructors; the bundle-level slaspec
+# emits a fixed NOP for the V slot until M3.
+# ============================================================================

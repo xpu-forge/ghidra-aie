@@ -1,0 +1,24 @@
+# ============================================================================
+# AIE — M3+ deliverable (FUTURE): V slot floating-point MAC ops
+#
+# Status: SCAFFOLD. The headline AIE differentiator across generations is
+# the vector MAC pipeline:
+#
+#   AIE-1   : INT16/INT32/FP32 scalar; INT16 / CINT16 / FP32 vector MAC
+#   AIE-ML  : adds INT8 / BF16 vector MAC paths
+#   AIE-2   : adds full FP32 vector MAC (VMAC_FP32 / VADD_FP32)
+#
+# Once the per-generation operand encoding is pinned, this file will host
+# the V-slot floating-point constructors:
+#
+#   VMAC_FP32 AML_d, Vs, Vt         — AIE-2 FP32 multiply-accumulate
+#   VADD_FP32 Vd, Vs, Vt            — AIE-2 FP32 vector add
+#   VMAC_BF16 AML_d, Vs, Vt         — AIE-ML BF16 MAC (per-element)
+#   VMUL_FP32 / VSUB_FP32           — peripherals
+#
+# These are modeled as opaque pcodeops (AieVMac / AieVAdd / AieVSub from
+# aie_base.sinc) so the decompiler treats them as side-effecting calls.
+#
+# This file currently exports no constructors; the M1 bundle does not
+# attempt to decode V-slot ops.
+# ============================================================================

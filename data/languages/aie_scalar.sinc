@@ -1,0 +1,65 @@
+# ============================================================================
+# AIE — S slot scalar ALU/control instructions (M1 deliverable)
+#
+# Per AM009 Chapter "Scalar Unit", the S slot dispatches register-register /
+# register-immediate scalar ops plus NOPS, EVENT and DONE. The M1
+# constructors below define the SOP sub-table consumed by the "S-only
+# scalar" bundle constructor in the per-variant slaspec.
+#
+#   NOPS                 — scalar slot no-op
+#   MOVS Rd, Rs          — register copy
+#   MOVS Rd, #imm        — load 12-bit immediate (sign-extended)
+#   EVENT #imm           — raise architectural event (opaque pcodeop)
+#   DONE                 — signal tile program complete (opaque pcodeop)
+#
+# Branch-class S/CTL ops (J / JL / JZ / JNZ / RET) live in aie_flow.sinc.
+#
+# Opcode values: AM009 documents the S-slot opcode space in the low byte of
+# the bundle in scalar-only formats. The hex values below are best-effort
+# placements consistent with the AM009 mnemonic ordering; precise values
+# need cross-checking against `xchessdis` output (see DEVELOPMENT.md).
+# Each is tagged `# TODO: AM009 verify`.
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# SOP: S-slot sub-table. The bundle constructor in the slaspec enforces
+# s_format=0 (scalar-only bundle format) so these only fire in non-flow
+# bundles. Branch bundles use s_format=1 and select CTLOP instead.
+# ----------------------------------------------------------------------------
+
+# NOPS — scalar-slot no-op (AM009: S-slot opcode 0x00).
+SOP: "NOPS"  is s_op=0x00 & s_rd=0 & s_rs=0 & s_imm12=0
+{
+    # no architectural effect
+}
+
+# MOVS Rd, Rs  — register-to-register copy.
+# TODO: AM009 verify opcode (placed at 0x10).
+SOP: "MOVS "^s_rd^","^s_rs  is s_op=0x10 & s_rd & s_rs & s_imm12=0
+{
+    s_rd = s_rs;
+}
+
+# MOVS Rd, #imm — load 12-bit sign-extended immediate.
+# TODO: AM009 verify opcode (placed at 0x11). AM009 also documents a
+# wide-immediate form using a paired bundle to carry a 32-bit immediate;
+# that form is M3+ work.
+SOP: "MOVS "^s_rd^","^SImm12  is s_op=0x11 & s_rd & s_rs=0 & SImm12
+{
+    s_rd = SImm12;
+}
+
+# EVENT #imm — raise architectural event (AM009: scalar EVENT). The 12-bit
+# immediate selects the event ID broadcast to the NoC / PL.
+# TODO: AM009 verify opcode (placed at 0x40).
+SOP: "EVENT "^Imm12  is s_op=0x40 & s_rd=0 & s_rs=0 & Imm12
+{
+    AieEvent(Imm12);
+}
+
+# DONE — signal tile-program completion. Modeled as a halt-equivalent.
+# TODO: AM009 verify opcode (placed at 0x41).
+SOP: "DONE"  is s_op=0x41 & s_rd=0 & s_rs=0 & s_imm12=0
+{
+    AieDone();
+}

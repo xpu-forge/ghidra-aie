@@ -1,0 +1,93 @@
+# ============================================================================
+# AIE — flow / branch instructions (M1 deliverable)
+#
+# Per AM009 the S+CTL slot pair carries AIE control-flow instructions. All
+# branches are PC-relative with the offset measured in 16-byte bundles:
+#
+#     target = inst_next + signed(s_imm12) * 16
+#
+# Mnemonics modeled in M1:
+#
+#   J   target          — unconditional jump
+#   JL  target          — jump-and-link (lr = inst_next; pc = target)
+#   JZ  Rcond, target   — branch if Rcond == 0
+#   JNZ Rcond, target   — branch if Rcond != 0
+#   RET                 — return (pc = lr)
+#
+# Opcode placements: in the "flow" bundle format the `ctl_op` field at bits
+# [24,27] of tok3 selects the branch type; `s_imm12_sx` (tok0) carries the
+# offset; `ctl_cond_rs` (tok3[28,31]) selects the condition register for
+# JZ/JNZ. Each placement is tagged `# TODO: AM009 verify`.
+#
+# Pattern note: the M1 flow ops straddle tok0 (immediate / signed offset)
+# and tok3 (opcode + condition reg). The full bundle pattern lives at the
+# slaspec top level so we can chain `;` across tok1/tok2 NOP slots; this
+# file just hosts the per-mnemonic top-level constructors.
+# ============================================================================
+
+# J target — unconditional PC-relative jump.
+# TODO: AM009 verify ctl_op placement.
+:"J "^BrTarget
+    is s_format=1 & BrTarget ;
+       tok1_full=0 ;
+       tok2_full=0 ;
+       ctl_op=0x0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    goto BrTarget;
+    AieBundleEnd();
+}
+
+# JL target — call (jump-and-link). lr <- inst_next ; pc <- target.
+# TODO: AM009 verify ctl_op placement.
+:"JL "^BrTarget
+    is s_format=1 & BrTarget ;
+       tok1_full=0 ;
+       tok2_full=0 ;
+       ctl_op=0x1 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    lr = inst_next;
+    call BrTarget;
+    AieBundleEnd();
+}
+
+# JZ Rcond, target — branch if Rcond == 0.
+# TODO: AM009 verify ctl_op placement.
+:"JZ "^ctl_cond_rs^", "^BrTarget
+    is s_format=1 & BrTarget ;
+       tok1_full=0 ;
+       tok2_full=0 ;
+       ctl_op=0x2 & ctl_cond_rs
+{
+    AieBundleStart();
+    if (ctl_cond_rs == 0) goto BrTarget;
+    AieBundleEnd();
+}
+
+# JNZ Rcond, target — branch if Rcond != 0.
+# TODO: AM009 verify ctl_op placement.
+:"JNZ "^ctl_cond_rs^", "^BrTarget
+    is s_format=1 & BrTarget ;
+       tok1_full=0 ;
+       tok2_full=0 ;
+       ctl_op=0x3 & ctl_cond_rs
+{
+    AieBundleStart();
+    if (ctl_cond_rs != 0) goto BrTarget;
+    AieBundleEnd();
+}
+
+# RET — return. PC <- LR. Marked with `return [lr]` so the analyzer treats
+# this as a function exit and recovers call/return structure.
+# TODO: AM009 verify ctl_op placement.
+:"RET"
+    is s_format=1 & s_imm12=0 ;
+       tok1_full=0 ;
+       tok2_full=0 ;
+       ctl_op=0xF & ctl_cond_rs=0
+{
+    AieBundleStart();
+    return [lr];
+    AieBundleEnd();
+}
