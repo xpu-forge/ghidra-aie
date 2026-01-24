@@ -1,0 +1,11 @@
+hex,decimal,mnemonic,category,operands,description,source
+0x00,0,NOPS,scalar,none,Scalar slot no-op,AM009-Scalar-Unit
+0x10,16,MOVS,scalar,"Rd,Rs",Register-to-register copy,AM009-Scalar-Unit
+0x11,17,MOVS,scalar,"Rd,#imm",Load 12-bit sign-extended immediate,AM009-Scalar-Unit
+0x40,64,EVENT,misc,"#imm",Raise architectural event,AM009-Events
+0x41,65,DONE,misc,none,Signal tile-program completion,AM009-Tile-Control
+0xC0,192,J,flow,target,Unconditional PC-relative jump,AM009-Control-Unit
+0xC1,193,JL,flow,target,Jump-and-link (call),AM009-Control-Unit
+0xC2,194,JZ,flow,"Rcond,target",Branch if Rcond == 0,AM009-Control-Unit
+0xC3,195,JNZ,flow,"Rcond,target",Branch if Rcond != 0,AM009-Control-Unit
+0xCF,207,RET,flow,none,Return (pc = lr),AM009-Control-Unit
