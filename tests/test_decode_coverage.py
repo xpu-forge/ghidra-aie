@@ -38,6 +38,18 @@ class TestOpcodeTable:
         assert 0xC0 in table  # J
         assert 0xCF in table  # RET
 
+    def test_m2_opcodes_present(self):
+        """M2 family: M-slot loads / stores (AM009 AGU)."""
+        table = load_opcode_table(str(OPCODES_CSV))
+        # Memory ops are synthesized at 0xD0..0xDF via 0xD0 | ctl_op
+        assert 0xD4 in table  # LDA
+        assert 0xD5 in table  # LDB
+        assert 0xD6 in table  # STA
+        assert 0xD7 in table  # STB
+        assert 0xD8 in table  # VLDA
+        assert 0xD9 in table  # VSTA
+        assert 0xDA in table  # PADD
+
     def test_csv_columns_match_kit_schema(self):
         """Per PHASE2_KIT.md the columns are hex,decimal,mnemonic,category,operands,description,source."""
         with open(OPCODES_CSV, newline="") as f:
@@ -84,6 +96,17 @@ class TestBundleWalker:
         data = b"\x00" * (BUNDLE_SIZE + 3)
         assert len(list(walk_bundles(data))) == 1
 
+    def test_walk_memory_bundle(self):
+        """A memory-format bundle (s_format=2) with ctl_op=0x4 (LDA)."""
+        tok0 = (2 << 28)  # s_format=2
+        tok3 = (0x4 << 24)  # ctl_op=LDA
+        data = struct.pack("<IIII", tok0, 0, 0, tok3)
+        bundles = list(walk_bundles(data))
+        assert len(bundles) == 1
+        _off, _s_op, s_format, ctl_op = bundles[0]
+        assert s_format == 2
+        assert ctl_op == 0x4
+
 
 class TestAnalyzeFile:
     @pytest.fixture
@@ -115,3 +138,17 @@ class TestAnalyzeFile:
         assert total == 1
         assert decoded == 0
         assert unknown
+
+    def test_analyze_lda_bundle(self, tmp_path, opcode_table):
+        """A memory-format bundle with ctl_op=0x4 (LDA) is decoded as M2."""
+        tok0 = (2 << 28)  # s_format=2
+        tok3 = (0x4 << 24)  # ctl_op=LDA
+        data = struct.pack("<IIII", tok0, 0, 0, tok3)
+        p = tmp_path / "lda.bin"
+        p.write_bytes(data)
+        result = analyze_file(str(p), opcode_table)
+        assert result is not None
+        _name, total, decoded, unknown = result
+        assert total == 1
+        assert decoded == 1
+        assert not unknown

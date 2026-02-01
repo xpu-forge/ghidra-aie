@@ -151,12 +151,45 @@ define token tok1(32)
     tok1_full     = (0,31)
     m_op          = (0,15)        # TODO: AM009 verify M-slot opcode bit range
     m_field       = (16,31)
+    # ---- M2: A-slot (LDA) operand fields, valid when s_format=2 -------------
+    # Bundle format 2 ("memory-bundle") repurposes tok1 to encode the A-slot
+    # AGU operands: dest register, pointer base, optional modifier, addressing
+    # mode, immediate offset, and access width.  Bit positions are speculative
+    # placements consistent with AM009 § "Address Generation Unit" — pin them
+    # to the published instruction-format tables once xchessdis cross-checks
+    # are available.
+    a_op_lo       = (0,3)         # A-slot sub-op (LDA word/half/byte/vector)
+    a_rd          = (4,7)         # A-slot destination register (scalar bank)
+    a_vd          = (4,7)         # A-slot destination register (vector bank)
+    a_pn          = (8,10)        # A-slot pointer base index (p0..p7)
+    a_mn          = (11,13)       # A-slot modifier index (m0..m7)
+    a_mode        = (14,15)       # 0=plain,1=post+,2=pre+,3=imm-offset
+    a_imm6        = (16,21) signed  # signed 6-bit immediate offset
+    a_sz          = (22,23)       # 0=word,1=half,2=byte,3=vector
+    a_signext     = (24,24)       # 1=signed (LDH.S / LDB.S), 0=unsigned/word
+    a_rsv         = (25,31)
 ;
 
 define token tok2(32)
     tok2_full     = (0,31)
     v_op          = (0,15)        # TODO: AM009 verify V-slot opcode bit range
     v_field       = (16,31)
+    # ---- M2: B-slot (LDB) + C-slot (STA/STB) operand fields, s_format=2 ----
+    # tok2 packs both the B-slot (a second load AGU) and the C-slot (the
+    # store AGU) operand fields.  The B-slot uses the low 16 bits; the
+    # C-slot uses the high 16 bits.  Layout symmetric to a_* fields above.
+    b_op_lo       = (0,3)
+    b_rd          = (4,7)         # B-slot scalar dest reg
+    b_vd          = (4,7)         # B-slot vector dest reg
+    b_pn          = (8,10)
+    b_mn          = (11,13)
+    b_mode        = (14,15)
+    c_op_lo       = (16,19)       # C-slot sub-op (STA word/half/byte/vector)
+    c_rs          = (20,23)       # C-slot source register
+    c_vs          = (20,23)       # C-slot vector source
+    c_pn          = (24,26)       # C-slot pointer base index
+    c_mn          = (27,29)       # C-slot modifier index
+    c_mode        = (30,31)
 ;
 
 define token tok3(32)
@@ -172,9 +205,33 @@ define token tok3(32)
 # Attach scalar register names to S-slot register fields.
 # AM009 scalar register file is r0..r15 (4-bit index).
 # ----------------------------------------------------------------------------
-attach variables [ s_rd s_rs ctl_cond_rs ] [
+attach variables [ s_rd s_rs ctl_cond_rs a_rd b_rd c_rs ] [
     r0  r1  r2  r3  r4  r5  r6  r7
     r8  r9  r10 r11 r12 r13 r14 r15
+];
+
+# ----------------------------------------------------------------------------
+# M2: attach pointer / modifier / vector reg names to AGU operand fields.
+# Pointer regs are 3-bit fields (p0..p7); modifier regs are 3-bit (m0..m7);
+# vector regs share the 4-bit a_vd / b_vd / c_vs field encoding with the
+# scalar dest fields above — the size bits (a_sz / c_op_lo[3]) discriminate
+# whether the field names a scalar or vector reg.  Because SLEIGH attaches
+# happen once per field-name, the vector reg names are routed through the
+# dedicated _v variants of the field (a_vd, b_vd, c_vs) which share bit
+# positions with the scalar dest but are listed as separate field names in
+# the token declaration.
+# ----------------------------------------------------------------------------
+attach variables [ a_pn b_pn c_pn ] [
+    p0 p1 p2 p3 p4 p5 p6 p7
+];
+
+attach variables [ a_mn b_mn c_mn ] [
+    m0 m1 m2 m3 m4 m5 m6 m7
+];
+
+attach variables [ a_vd b_vd c_vs ] [
+    v0  v1  v2  v3  v4  v5  v6  v7
+    v8  v9  v10 v11 v12 v13 v14 v15
 ];
 
 # ----------------------------------------------------------------------------

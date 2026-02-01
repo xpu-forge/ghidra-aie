@@ -9,3 +9,19 @@ hex,decimal,mnemonic,category,operands,description,source
 0xC2,194,JZ,flow,"Rcond,target",Branch if Rcond == 0,AM009-Control-Unit
 0xC3,195,JNZ,flow,"Rcond,target",Branch if Rcond != 0,AM009-Control-Unit
 0xCF,207,RET,flow,none,Return (pc = lr),AM009-Control-Unit
+0xD4,212,LDA,memory,"Rd,[pN]",Word load via A-slot AGU,AM009-AGU-Memory-Ops
+0xD41,3393,LDA.H,memory,"Rd,[pN]",Half-word load via A-slot (zero-ext),AM009-AGU-Memory-Ops
+0xD43,3395,LDA.HS,memory,"Rd,[pN]",Half-word load via A-slot (sign-ext),AM009-AGU-Memory-Ops
+0xD42,3394,LDA.B,memory,"Rd,[pN]",Byte load via A-slot (zero-ext),AM009-AGU-Memory-Ops
+0xD44,3396,LDA.BS,memory,"Rd,[pN]",Byte load via A-slot (sign-ext),AM009-AGU-Memory-Ops
+0xD5,213,LDB,memory,"Rd,[pN]",Word load via B-slot AGU,AM009-AGU-Memory-Ops
+0xD51,3409,LDB.H,memory,"Rd,[pN]",Half-word load via B-slot (zero-ext),AM009-AGU-Memory-Ops
+0xD52,3410,LDB.B,memory,"Rd,[pN]",Byte load via B-slot (zero-ext),AM009-AGU-Memory-Ops
+0xD6,214,STA,memory,"[pN],Rs",Word store via C-slot AGU (A-bank),AM009-AGU-Memory-Ops
+0xD61,3425,STA.H,memory,"[pN],Rs",Half-word store via C-slot (A-bank),AM009-AGU-Memory-Ops
+0xD62,3426,STA.B,memory,"[pN],Rs",Byte store via C-slot (A-bank),AM009-AGU-Memory-Ops
+0xD7,215,STB,memory,"[pN],Rs",Word store via C-slot AGU (B-bank),AM009-AGU-Memory-Ops
+0xD71,3441,STB.H,memory,"[pN],Rs",Half-word store via C-slot (B-bank),AM009-AGU-Memory-Ops
+0xD8,216,VLDA,memory,"Vd,[pN]",256/512/1024-bit vector load via A-slot,AM009-AGU-Memory-Ops
+0xD9,217,VSTA,memory,"[pN],Vs",Vector store via C-slot,AM009-AGU-Memory-Ops
+0xDA,218,PADD,memory,"pN,mK",AGU pointer-add helper (no memory traffic),AM009-AGU-Memory-Ops

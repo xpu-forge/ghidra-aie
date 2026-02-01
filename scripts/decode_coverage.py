@@ -75,6 +75,16 @@ def analyze_file(filepath, opcode_table):
                 decoded += 1
             else:
                 unknown.add(("flow", ctl_op))
+        elif s_format == 2:
+            # M2: memory-bundle format. ctl_op[3:0] selects the live AGU
+            # slot (LDA=0x4, LDB=0x5, STA=0x6, STB=0x7, VLDA=0x8, VSTA=0x9,
+            # PADD=0xA). Synthesize a memory-key: 0xD0 + ctl_op so memory
+            # ops live in the 0xD0..0xDF range of opcodes.csv.
+            key = 0xD0 | ctl_op
+            if key in opcode_table:
+                decoded += 1
+            else:
+                unknown.add(("memory", ctl_op))
         else:
             unknown.add(("fmt", s_format))
 

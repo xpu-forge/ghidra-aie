@@ -127,14 +127,88 @@ target address is in 16-byte bundles, not bytes.
 
 ## Bundle format (s_format) encoding
 
-| `s_format` | Format name        | Live slots | Notes |
-|-----------|---------------------|-----------|-------|
-| 0         | Scalar-only         | S only    | M1: `NOPS / MOVS / EVENT / DONE` |
-| 1         | Flow                | S + CTL   | M1: `J / JL / JZ / JNZ / RET` |
-| 2..15     | (reserved / TODO)   | —         | M2+ — wider formats with AGU/VPU slots |
+| `s_format` | Format name        | Live slots         | Notes |
+|-----------|---------------------|--------------------|-------|
+| 0         | Scalar-only         | S only             | M1: `NOPS / MOVS / EVENT / DONE` |
+| 1         | Flow                | S + CTL            | M1: `J / JL / JZ / JNZ / RET` |
+| 2         | Memory              | one of A / B / C   | M2: `LDA / LDB / STA / STB / VLDA / VSTA / PADD` |
+| 3..15     | (reserved / TODO)   | —                  | M3+ — multi-slot bundles with V / M ops |
 
 The bundle-format guard is in `aie_aie<gen>.slaspec` (scalar-only) and
-in each flow constructor in `aie_flow.sinc` (flow).
+in each flow / memory constructor in `aie_flow.sinc` / `aie_memory.sinc`.
+
+## M2 memory-format (s_format = 2) encoding
+
+When `s_format = 2` the bundle dispatches one A/B/C-slot load/store; the
+S slot is held at `s_op=0`, `s_rd=0`, `s_rs=0`, `s_imm12=0`. The CTL slot
+opcode (`ctl_op` in tok3 bits [27:24]) discriminates which AGU slot is
+live and which mnemonic family fires:
+
+| `ctl_op` | Mnemonic family | Active slot | Notes |
+|----------|-----------------|-------------|-------|
+| 0x4      | LDA / LDA.H / LDA.HS / LDA.B / LDA.BS | A | Word / half / byte loads, signed + unsigned, into scalar regs |
+| 0x5      | LDB / LDB.H / LDB.B                   | B | Same as A but via the second load AGU |
+| 0x6      | STA / STA.H / STA.B                   | C | Stores to A-bank |
+| 0x7      | STB / STB.H                           | C | Stores to B-bank |
+| 0x8      | VLDA                                  | A | 256/512/1024-bit vector load (opaque pcodeop) |
+| 0x9      | VSTA                                  | C | Vector store |
+| 0xA      | PADD                                  | A | Pointer-add helper (no memory traffic) |
+
+### Token 1 (M-slot / A-slot operand layout, `s_format=2`)
+
+| Bits     | Field        | Description |
+|----------|--------------|-------------|
+| [3:0]    | `a_op_lo`    | A-slot sub-op (0=word, 1=half, 2=byte, 3=half-sign, 4=byte-sign, 5=vector, 6=PADD) |
+| [7:4]    | `a_rd` / `a_vd` | A-slot destination (scalar `r0..r15` OR vector `v0..v15`) |
+| [10:8]   | `a_pn`       | A-slot pointer base (`p0..p7`) |
+| [13:11]  | `a_mn`       | A-slot modifier (`m0..m7`) |
+| [15:14]  | `a_mode`     | Addressing mode (0=plain, 1=post-mod, 2=pre-mod, 3=imm-offset) |
+| [21:16]  | `a_imm6`     | Signed 6-bit immediate offset (mode 3 only) |
+| [23:22]  | `a_sz`       | Access size (0=word, 1=half, 2=byte, 3=vector) |
+| [24]     | `a_signext`  | 1=sign-extend on load |
+| [31:25]  | `a_rsv`      | Reserved (must be zero) |
+
+### Token 2 (B-slot + C-slot operand layout, `s_format=2`)
+
+| Bits     | Field        | Description |
+|----------|--------------|-------------|
+| [3:0]    | `b_op_lo`    | B-slot sub-op (same encoding as `a_op_lo`) |
+| [7:4]    | `b_rd` / `b_vd` | B-slot destination |
+| [10:8]   | `b_pn`       | B-slot pointer base |
+| [13:11]  | `b_mn`       | B-slot modifier |
+| [15:14]  | `b_mode`     | B-slot addressing mode |
+| [19:16]  | `c_op_lo`    | C-slot sub-op (store-side encoding) |
+| [23:20]  | `c_rs` / `c_vs` | C-slot source (scalar OR vector) |
+| [26:24]  | `c_pn`       | C-slot pointer base |
+| [29:27]  | `c_mn`       | C-slot modifier |
+| [31:30]  | `c_mode`     | C-slot addressing mode |
+
+### Addressing modes
+
+| `a_mode` / `b_mode` / `c_mode` | Display     | Pointer effect |
+|---|---|---|
+| 0 | `[pN]`            | no update |
+| 1 | `[pN], mK`        | `pN <- pN + mK` after the access |
+| 2 | `[pN, mK]`        | `pN <- pN + mK` before the access |
+| 3 | `[pN, #imm6]`     | no update; `ea = pN + sext(imm6)` |
+
+### Example memory bundles
+
+```
+LDA r3, [p1]    (word load, post-update disabled)
+tok0: 0x20000000   # s_format=2, S slot NOP
+tok1: 0x00000130   # a_pn=1, a_rd=3, a_op_lo=0, a_sz=0
+tok2: 0x00000000   # B/C slots NOP
+tok3: 0x04000000   # ctl_op=0x4 (LDA)
+```
+
+```
+STA.H [p2], r7   (half store, no pointer update)
+tok0: 0x20000000   # s_format=2, S slot NOP
+tok1: 0x00000000   # A slot NOP
+tok2: 0x02710000   # c_op_lo=1, c_rs=7, c_pn=2, c_mode=0
+tok3: 0x06000000   # ctl_op=0x6 (STA)
+```
 
 ## Example encodings
 

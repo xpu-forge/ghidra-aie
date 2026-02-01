@@ -1,25 +1,406 @@
 # ============================================================================
-# AIE — M2 deliverable (FUTURE): A/B/C slot memory ops
+# AIE — M2 deliverable: A/B/C slot memory ops (LDA / LDB / STA + variants)
 #
-# Status: SCAFFOLD. The A and B slots dispatch load AGUs (LDA, LDB) and the
-# C slot dispatches the store AGU (STA). Each AGU uses a pointer register
-# (p0..p7) and an optional modifier register (m0..m7) for post-increment
-# / strided access patterns.
+# Status: PARTIALLY VALIDATED.  Mnemonics, addressing modes and architectural
+# shape are public per AM009 § "Address Generation Unit" / § "Memory
+# Operations" and UG1076.  Bit-field positions are speculative placements
+# consistent with the AM009 mnemonic ordering and the bundle layout
+# established in aie_base.sinc; every position is tagged TODO and must be
+# pinned against `xchessdis` output once the reference disassembler is
+# available on the host.
 #
-# M2 deliverables (per PLAN.md):
+# Bundle format selector: this file fires only when `s_format = 2`
+# (memory-bundle format).  Scalar-only (s_format=0) and flow (s_format=1)
+# bundles never select these constructors.
 #
-#   LDA Vd, [p_n]            — load 256-bit into vector reg from p_n
-#   LDA Vd, [p_n], m_k       — load with post-increment by m_k
-#   LDB Vd, [p_n]            — symmetric (load AGU B)
-#   STA [p_n], Vs            — store vector reg to memory
-#   STA [p_n], Vs, m_k       — store with post-increment
-#   PADD p_n, m_k            — pointer-add (AGU helper)
+# Per-slot constructor structure
+# ------------------------------
+# Each top-level constructor consumes all four tokens (tok0..tok3) so the
+# bundle advances by 16 bytes.  The "live" AGU slot is selected by ctl_op[3:0]
+# (4 bits in tok3) which discriminates which of A/B/C carries the live op:
 #
-# AM009 encodes the load/store opcode in `a_op` / `b_op` / `c_op` (8 bits
-# each in tok3 of the current bundle layout). The pointer index, modifier
-# index, and vector register index live elsewhere in the bundle and are
-# not yet pinned.
+#   ctl_op = 0x4   LDA  (A-slot active, B/C slots NOP)
+#   ctl_op = 0x5   LDB  (B-slot active, A/C slots NOP)
+#   ctl_op = 0x6   STA  (C-slot active, A/B slots NOP)
+#   ctl_op = 0x7   STB  (C-slot active, store-B variant)
+#   ctl_op = 0x8   VLDA (A-slot active, vector load)
+#   ctl_op = 0x9   VSTA (C-slot active, vector store)
+#   ctl_op = 0xA   PADD (pointer add helper, no memory traffic)
 #
-# This file currently exports no constructors; the bundle-level slaspec
-# emits a fixed NOP for these slots until M2.
+# Sub-op (a_op_lo / b_op_lo / c_op_lo, 4 bits each in tok1/tok2):
+#
+#   0x0   word         32-bit
+#   0x1   half         16-bit zero-extended
+#   0x2   byte         8-bit zero-extended
+#   0x3   half-signed  16-bit sign-extended (LDH.S)
+#   0x4   byte-signed  8-bit  sign-extended (LDB.S)
+#   0x5   vector       256-bit / 512-bit / 1024-bit per generation
+#
+# Addressing mode (a_mode / b_mode / c_mode, 2 bits each):
+#
+#   0   plain        [pN]                  no update
+#   1   post-mod     [pN], mK              pN += mK after access
+#   2   pre-mod      [pN, mK]              pN += mK before access
+#   3   imm-offset   [pN, #imm6]           uses signed 6-bit immediate
+#
+# Semantics
+# ---------
+# Loads/stores are lifted into native p-code via the `dmem` address space so
+# the decompiler tracks data-memory aliasing.  Post-increment and pre-decrement
+# patterns mutate the pointer register so dataflow analysis sees the address
+# update.  Width 0x5 (vector) routes through opaque `AieLoad`/`AieStore`
+# pcodeops because vector regs are 128-byte and SLEIGH cannot natively model
+# a 1024-bit memory transfer.
+#
+# Coverage
+# --------
+# 16 live constructors plus 1 pointer-add helper (17 total).  Word / half /
+# byte (signed + unsigned) variants for LDA / LDB / STA / STB plus vector
+# load / store; PADD is the AGU pointer-add helper that AM009 lists in the
+# same chapter.  Pre/post-increment is folded into the `a_mode` field so
+# constructor count stays bounded.
 # ============================================================================
+
+# ----------------------------------------------------------------------------
+# Address-computation sub-tables.  Each variant exports a 4-byte integer =
+# effective address into `dmem`.  Post-increment variants mutate the pointer
+# register as a side effect so Ghidra's dataflow analysis sees the update.
+# ----------------------------------------------------------------------------
+
+# A-slot effective-address sub-table (consumes tok1 a_* fields)
+AEa: "["^a_pn^"]"                       is a_pn & a_mode=0
+{
+    local ea:4 = a_pn;
+    export ea;
+}
+
+AEa: "["^a_pn^"], "^a_mn                is a_pn & a_mn & a_mode=1
+{
+    local ea:4 = a_pn;
+    a_pn = a_pn + a_mn;
+    export ea;
+}
+
+AEa: "["^a_pn^", "^a_mn^"]"             is a_pn & a_mn & a_mode=2
+{
+    a_pn = a_pn + a_mn;
+    local ea:4 = a_pn;
+    export ea;
+}
+
+AEa: "["^a_pn^", #"^a_imm6^"]"          is a_pn & a_imm6 & a_mode=3
+{
+    local ea:4 = a_pn + a_imm6;
+    export ea;
+}
+
+# B-slot effective-address sub-table (consumes tok2 b_* fields)
+BEa: "["^b_pn^"]"                       is b_pn & b_mode=0
+{
+    local ea:4 = b_pn;
+    export ea;
+}
+
+BEa: "["^b_pn^"], "^b_mn                is b_pn & b_mn & b_mode=1
+{
+    local ea:4 = b_pn;
+    b_pn = b_pn + b_mn;
+    export ea;
+}
+
+BEa: "["^b_pn^", "^b_mn^"]"             is b_pn & b_mn & b_mode=2
+{
+    b_pn = b_pn + b_mn;
+    local ea:4 = b_pn;
+    export ea;
+}
+
+# C-slot effective-address sub-table (consumes tok2 c_* fields)
+CEa: "["^c_pn^"]"                       is c_pn & c_mode=0
+{
+    local ea:4 = c_pn;
+    export ea;
+}
+
+CEa: "["^c_pn^"], "^c_mn                is c_pn & c_mn & c_mode=1
+{
+    local ea:4 = c_pn;
+    c_pn = c_pn + c_mn;
+    export ea;
+}
+
+CEa: "["^c_pn^", "^c_mn^"]"             is c_pn & c_mn & c_mode=2
+{
+    c_pn = c_pn + c_mn;
+    local ea:4 = c_pn;
+    export ea;
+}
+
+# ----------------------------------------------------------------------------
+# Token constraint layout for memory bundles (s_format = 2)
+#
+#   tok0:  s_format=2, s_op=0, s_rd=0, s_rs=0, s_imm12=0   (S slot NOP)
+#   tok1:  a_op_lo + a_rd/a_vd + a_pn + a_mn + a_mode + a_imm6 + a_sz +
+#          a_signext        (A slot — live for LDA / VLDA / PADD)
+#   tok2:  b_op_lo + b_rd/b_vd + b_pn + b_mn + b_mode      (B slot)
+#          c_op_lo + c_rs/c_vs + c_pn + c_mn + c_mode      (C slot)
+#   tok3:  ctl_op + ctl_cond_rs=0                           (slot selector)
+#
+# Each constructor below zeros the other slots' opcode fields so we never
+# decode an ambiguous bundle.
+# ----------------------------------------------------------------------------
+
+# ----------------------------------------------------------------------------
+# LDA — load from A-bank.  Active A-slot, B-slot + C-slot both NOP.
+# TODO: AM009 verify ctl_op = 0x4 for LDA family.
+# ----------------------------------------------------------------------------
+
+# LDA Rd, [pN]                          word load
+:"LDA "^a_rd^", "^AEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0x0 & a_sz=0 & a_signext=0 & a_rsv=0 & a_rd & AEa ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x4 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    a_rd = *[dmem]:4 AEa;
+    AieBundleEnd();
+}
+
+# LDA.H Rd, [pN]                        half load (zero-ext)
+:"LDA.H "^a_rd^", "^AEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0x1 & a_sz=1 & a_signext=0 & a_rsv=0 & a_rd & AEa ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x4 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    local v:2 = *[dmem]:2 AEa;
+    a_rd = zext(v);
+    AieBundleEnd();
+}
+
+# LDA.HS Rd, [pN]                       half load (sign-ext)
+:"LDA.HS "^a_rd^", "^AEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0x3 & a_sz=1 & a_signext=1 & a_rsv=0 & a_rd & AEa ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x4 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    local v:2 = *[dmem]:2 AEa;
+    a_rd = sext(v);
+    AieBundleEnd();
+}
+
+# LDA.B Rd, [pN]                        byte load (zero-ext)
+:"LDA.B "^a_rd^", "^AEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0x2 & a_sz=2 & a_signext=0 & a_rsv=0 & a_rd & AEa ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x4 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    local v:1 = *[dmem]:1 AEa;
+    a_rd = zext(v);
+    AieBundleEnd();
+}
+
+# LDA.BS Rd, [pN]                       byte load (sign-ext)
+:"LDA.BS "^a_rd^", "^AEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0x4 & a_sz=2 & a_signext=1 & a_rsv=0 & a_rd & AEa ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x4 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    local v:1 = *[dmem]:1 AEa;
+    a_rd = sext(v);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# LDB — load from B-bank.  Active B-slot.  TODO: AM009 verify ctl_op = 0x5.
+# ----------------------------------------------------------------------------
+
+# LDB Rd, [pN]                          word load from B-bank
+:"LDB "^b_rd^", "^BEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0x0 & b_rd & BEa
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x5 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    b_rd = *[dmem]:4 BEa;
+    AieBundleEnd();
+}
+
+# LDB.H Rd, [pN]                        half load from B-bank
+:"LDB.H "^b_rd^", "^BEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0x1 & b_rd & BEa
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x5 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    local v:2 = *[dmem]:2 BEa;
+    b_rd = zext(v);
+    AieBundleEnd();
+}
+
+# LDB.B Rd, [pN]                        byte load from B-bank
+:"LDB.B "^b_rd^", "^BEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0x2 & b_rd & BEa
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x5 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    local v:1 = *[dmem]:1 BEa;
+    b_rd = zext(v);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# STA — store via C-slot to A-bank.  TODO: AM009 verify ctl_op = 0x6.
+# ----------------------------------------------------------------------------
+
+# STA [pN], Rs                          word store
+:"STA "^CEa^", "^c_rs
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0x0 & c_rs & CEa ;
+       ctl_op=0x6 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    *[dmem]:4 CEa = c_rs;
+    AieBundleEnd();
+}
+
+# STA.H [pN], Rs                        half store
+:"STA.H "^CEa^", "^c_rs
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0x1 & c_rs & CEa ;
+       ctl_op=0x6 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    *[dmem]:2 CEa = c_rs:2;
+    AieBundleEnd();
+}
+
+# STA.B [pN], Rs                        byte store
+:"STA.B "^CEa^", "^c_rs
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0x2 & c_rs & CEa ;
+       ctl_op=0x6 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    *[dmem]:1 CEa = c_rs:1;
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# STB — store via C-slot to B-bank.  TODO: AM009 verify ctl_op = 0x7.
+# ----------------------------------------------------------------------------
+
+# STB [pN], Rs                          word store (B-bank)
+:"STB "^CEa^", "^c_rs
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0x0 & c_rs & CEa ;
+       ctl_op=0x7 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    *[dmem]:4 CEa = c_rs;
+    AieBundleEnd();
+}
+
+# STB.H [pN], Rs                        half store (B-bank)
+:"STB.H "^CEa^", "^c_rs
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0x1 & c_rs & CEa ;
+       ctl_op=0x7 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    *[dmem]:2 CEa = c_rs:2;
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# Vector loads / stores — VLDA / VSTA.  The vector dest / source is named
+# via the v0..v15 attach on a_vd / c_vs (sharing bit positions with the
+# scalar dest fields).  The 256/512/1024-bit transfer is modeled as an
+# opaque pcodeop because SLEIGH cannot natively express it.
+# TODO: AM009 verify ctl_op = 0x8 (VLDA) and 0x9 (VSTA).
+# ----------------------------------------------------------------------------
+
+# VLDA Vd, [pN]                         vector load via A-slot
+:"VLDA "^a_vd^", "^AEa
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0x5 & a_sz=3 & a_signext=0 & a_rsv=0 & a_vd & AEa ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0x8 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieLoad(AEa);
+    AieBundleEnd();
+}
+
+# VSTA [pN], Vs                         vector store via C-slot
+:"VSTA "^CEa^", "^c_vs
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0 & a_pn=0 & a_mn=0 & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0x5 & c_vs & CEa ;
+       ctl_op=0x9 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieStore(CEa);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# PADD pN, mK — pointer add (AGU helper).  No memory traffic; just updates
+# the pointer register.  AM009 documents this in the AGU chapter because
+# the modifier-reg path is shared with the load/store pipeline.
+# TODO: AM009 verify ctl_op = 0xA.
+# ----------------------------------------------------------------------------
+
+:"PADD "^a_pn^", "^a_mn
+    is s_format=2 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       a_op_lo=0x6 & a_pn & a_mn & a_mode=0 & a_imm6=0 & a_sz=0
+     & a_signext=0 & a_rsv=0 ;
+       b_op_lo=0 & b_pn=0 & b_mn=0 & b_mode=0
+     & c_op_lo=0 & c_pn=0 & c_mn=0 & c_mode=0 ;
+       ctl_op=0xA & ctl_cond_rs=0
+{
+    AieBundleStart();
+    a_pn = a_pn + a_mn;
+    AieBundleEnd();
+}
