@@ -50,6 +50,38 @@ class TestOpcodeTable:
         assert 0xD9 in table  # VSTA
         assert 0xDA in table  # PADD
 
+    def test_m3_vector_ops(self):
+        """M3 family: V-slot vector ALU.
+
+        Vector ops are synthesized at 0xE00..0xEFF via 0xE00 | v_op for
+        s_format=3, cx_slot=0 bundles.
+        """
+        table = load_opcode_table(str(OPCODES_CSV))
+        # Arithmetic
+        assert 0xE10 in table  # VADD
+        assert 0xE11 in table  # VSUB
+        assert 0xE12 in table  # VMUL
+        assert 0xE13 in table  # VMAC
+        assert 0xE14 in table  # VMIN
+        assert 0xE15 in table  # VMAX
+        assert 0xE16 in table  # VABS
+        assert 0xE17 in table  # VNEG
+        # Broadcast / select
+        assert 0xE20 in table  # VBCST
+        assert 0xE21 in table  # VBCST.I
+        assert 0xE22 in table  # VSEL
+        # Shift
+        assert 0xE30 in table  # VSHIFT.R
+        assert 0xE31 in table  # VSHIFT.I
+        # Pack / unpack / shuffle
+        assert 0xE40 in table  # VPACK
+        assert 0xE41 in table  # VUNPACK
+        assert 0xE50 in table  # VSHUFFLE
+        # Reductions
+        assert 0xE60 in table  # VREDUCE_ADD
+        assert 0xE61 in table  # VREDUCE_MIN
+        assert 0xE62 in table  # VREDUCE_MAX
+
     def test_csv_columns_match_kit_schema(self):
         """Per PHASE2_KIT.md the columns are hex,decimal,mnemonic,category,operands,description,source."""
         with open(OPCODES_CSV, newline="") as f:
@@ -107,6 +139,18 @@ class TestBundleWalker:
         assert s_format == 2
         assert ctl_op == 0x4
 
+    def test_walk_vector_bundle(self):
+        """A complex-format bundle (s_format=3, cx_slot=0, v_op=0x10 VADD)."""
+        tok0 = (3 << 28)  # s_format=3
+        tok1 = 0x10  # v_op=0x10 (VADD)
+        tok3 = (0x0 << 24)  # cx_slot=0 (V-slot)
+        data = struct.pack("<IIII", tok0, tok1, 0, tok3)
+        bundles = list(walk_bundles(data))
+        assert len(bundles) == 1
+        _off, _s_op, s_format, ctl_op = bundles[0]
+        assert s_format == 3
+        assert ctl_op == 0x0
+
 
 class TestAnalyzeFile:
     @pytest.fixture
@@ -152,3 +196,33 @@ class TestAnalyzeFile:
         assert total == 1
         assert decoded == 1
         assert not unknown
+
+    def test_analyze_vadd_bundle(self, tmp_path, opcode_table):
+        """A complex-format bundle with cx_slot=0 / v_op=0x10 (VADD) is M3."""
+        tok0 = (3 << 28)  # s_format=3
+        tok1 = 0x10  # v_op=0x10 (VADD)
+        tok3 = (0x0 << 24)  # cx_slot=0 (V-slot)
+        data = struct.pack("<IIII", tok0, tok1, 0, tok3)
+        p = tmp_path / "vadd.bin"
+        p.write_bytes(data)
+        result = analyze_file(str(p), opcode_table)
+        assert result is not None
+        _name, total, decoded, unknown = result
+        assert total == 1
+        assert decoded == 1
+        assert not unknown
+
+    def test_analyze_unknown_vector_bundle(self, tmp_path, opcode_table):
+        """V-slot opcode not in the table is reported as unknown."""
+        tok0 = (3 << 28)  # s_format=3
+        tok1 = 0x7F  # v_op=0x7F (not allocated)
+        tok3 = (0x0 << 24)  # cx_slot=0 (V-slot)
+        data = struct.pack("<IIII", tok0, tok1, 0, tok3)
+        p = tmp_path / "v_unknown.bin"
+        p.write_bytes(data)
+        result = analyze_file(str(p), opcode_table)
+        assert result is not None
+        _name, total, decoded, unknown = result
+        assert total == 1
+        assert decoded == 0
+        assert unknown

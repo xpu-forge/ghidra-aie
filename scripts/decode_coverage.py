@@ -47,6 +47,16 @@ def walk_bundles(data):
         yield off, s_op, s_format, ctl_op
 
 
+def vop_from_bundle(data, off):
+    """Return v_op (8 bits) for a complex-bundle (s_format=3) at offset off.
+
+    The V-slot opcode lives in tok1 bits [0,7].  Callers must already have
+    confirmed s_format == 3 and cx_slot == 0 before consulting this.
+    """
+    tok1 = struct.unpack_from("<I", data, off + 4)[0]
+    return tok1 & 0xFF
+
+
 def analyze_file(filepath, opcode_table):
     """Return (name, total, decoded, unknown_opcodes)."""
     try:
@@ -59,7 +69,7 @@ def analyze_file(filepath, opcode_table):
     decoded = 0
     unknown = set()
 
-    for _off, s_op, s_format, ctl_op in walk_bundles(data):
+    for off, s_op, s_format, ctl_op in walk_bundles(data):
         total += 1
         if s_format == 0:
             key = s_op
@@ -85,6 +95,23 @@ def analyze_file(filepath, opcode_table):
                 decoded += 1
             else:
                 unknown.add(("memory", ctl_op))
+        elif s_format == 3:
+            # M3: complex-bundle format. cx_slot (== ctl_op) selects
+            # which sub-slot is live; cx_slot=0 is the V-slot vector ALU
+            # (M3, this file).  cx_slot=1/2/3 are reserved for the
+            # A/B/C-MAC sub-slots (M4).  Synthesize a vector-key:
+            # 0xE00 + v_op for cx_slot=0 so vector ops live in the
+            # 0xE00..0xEFF range of opcodes.csv.
+            if ctl_op == 0:
+                v_op = vop_from_bundle(data, off)
+                key = 0xE00 | v_op
+                if key in opcode_table:
+                    decoded += 1
+                else:
+                    unknown.add(("vector", v_op))
+            else:
+                # cx_slot=1/2/3 -> A/B/C MAC (M4, not yet decoded).
+                unknown.add(("mac_slot", ctl_op))
         else:
             unknown.add(("fmt", s_format))
 

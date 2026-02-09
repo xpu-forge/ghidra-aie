@@ -25,3 +25,22 @@ hex,decimal,mnemonic,category,operands,description,source
 0xD8,216,VLDA,memory,"Vd,[pN]",256/512/1024-bit vector load via A-slot,AM009-AGU-Memory-Ops
 0xD9,217,VSTA,memory,"[pN],Vs",Vector store via C-slot,AM009-AGU-Memory-Ops
 0xDA,218,PADD,memory,"pN,mK",AGU pointer-add helper (no memory traffic),AM009-AGU-Memory-Ops
+0xE10,3600,VADD,vector,"Vd,Vs,Vt",Lanewise vector add (typed via v_dtype),AM009 § Vector Unit
+0xE11,3601,VSUB,vector,"Vd,Vs,Vt",Lanewise vector subtract,AM009 § Vector Unit
+0xE12,3602,VMUL,vector,"Vd,Vs,Vt",Lanewise vector multiply,AM009 § Vector Unit
+0xE13,3603,VMAC,vector,"Vd,Vs,Vt",Lanewise vector multiply-accumulate (V-slot single-issue form),AM009 § Vector Unit
+0xE14,3604,VMIN,vector,"Vd,Vs,Vt",Lanewise vector minimum,AM009 § Vector Unit
+0xE15,3605,VMAX,vector,"Vd,Vs,Vt",Lanewise vector maximum,AM009 § Vector Unit
+0xE16,3606,VABS,vector,"Vd,Vs",Lanewise absolute value,AM009 § Vector Unit
+0xE17,3607,VNEG,vector,"Vd,Vs",Lanewise negate,AM009 § Vector Unit
+0xE20,3616,VBCST,vector,"Vd,Rs",Broadcast scalar register into all lanes,AM009 § Vector Unit
+0xE21,3617,VBCST.I,vector,"Vd,#imm16",Broadcast 16-bit immediate into all lanes,AM009 § Vector Unit
+0xE22,3618,VSEL,vector,"Vd,Vs,Vt,#mask",Lane-mask select between two source vectors,AM009 § Vector Unit
+0xE30,3632,VSHIFT.R,vector,"Vd,Vs,Rt",Vector shift by runtime scalar shamt,AM009 § Vector Unit
+0xE31,3633,VSHIFT.I,vector,"Vd,Vs,#imm6",Vector shift by 6-bit immediate shamt,AM009 § Vector Unit
+0xE40,3648,VPACK,vector,"Vd,Vs",Narrowing pack across lanes (e.g. I32->I16),AM009 § Vector Unit
+0xE41,3649,VUNPACK,vector,"Vd,Vs",Widening unpack across lanes (e.g. I16->I32),AM009 § Vector Unit
+0xE50,3664,VSHUFFLE,vector,"Vd,Vs,#idx",Lane permutation via 16-bit permute-index table,AM009 § Vector Unit
+0xE60,3680,VREDUCE_ADD,vector,"Vd,Vs",Horizontal reduction: lane-wise sum to lane 0,AM009 § Vector Unit
+0xE61,3681,VREDUCE_MIN,vector,"Vd,Vs",Horizontal reduction: lane-wise min to lane 0,AM009 § Vector Unit
+0xE62,3682,VREDUCE_MAX,vector,"Vd,Vs",Horizontal reduction: lane-wise max to lane 0,AM009 § Vector Unit

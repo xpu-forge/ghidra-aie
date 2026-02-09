@@ -18,9 +18,13 @@ Milestones in flight:
 - **M2 (M-slot loads/stores via A/B/C AGU)** — COMPLETE (commit
   `21eb108`). 17 constructors plus 10 effective-address sub-tables in
   `aie_memory.sinc`, gated on `s_format = 2`.
-- **M3 (V-slot vector ALU)** — scaffold-only (`aie_vector.sinc`
-  currently exports no constructors; the V slot decodes as NOP).
+- **M3 (V-slot vector ALU)** — COMPLETE (scaffold). 19 constructors in
+  `aie_vector.sinc` (VADD/VSUB/VMUL/VMAC/VMIN/VMAX/VABS/VNEG/VBCST/
+  VBCST.I/VSEL/VSHIFT.R/VSHIFT.I/VPACK/VUNPACK/VSHUFFLE/VREDUCE_ADD/
+  VREDUCE_MIN/VREDUCE_MAX), gated on `s_format = 3 & cx_slot = 0`.
 - **M4 (A/B/C MAC slots)** — scaffold-only (`aie_alu.sinc` reserved).
+  cx_slot=1/2/3 sub-slots (A/B/C MAC) reserved in the bundle layout
+  defined in `aie_base.sinc`.
 - **M5 (decompile-correct + ABI inference + 100% AM009 coverage)** —
   not started; depends on M3+M4 plus the validation oracle.
 
@@ -372,4 +376,11 @@ Follow the standard iteration loop:
   - `s_format = 0` — S-only scalar bundle (M1).
   - `s_format = 1` — flow / branch bundle (M1).
   - `s_format = 2` — memory / AGU bundle (M2).
-  - `s_format = 3` — vector / MAC bundle (M3 + M4, reserved).
+  - `s_format = 3` — "complex" bundle: V-slot (M3) or A/B/C-MAC (M4).
+    Sub-discriminated by `cx_slot` (an alias of `ctl_op` at tok3 bits
+    [24,27]):
+    - `cx_slot = 0x0` — V-slot vector ALU (M3, `aie_vector.sinc`).
+    - `cx_slot = 0x1` — A-slot MAC pipeline (M4, reserved).
+    - `cx_slot = 0x2` — B-slot MAC pipeline (M4, reserved).
+    - `cx_slot = 0x3` — C-slot MAC pipeline (M4, reserved).
+    - `cx_slot = 0x4..0xF` — reserved for additional MAC sub-formats.

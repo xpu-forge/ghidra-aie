@@ -1,32 +1,354 @@
 # ============================================================================
-# AIE — M3 deliverable (FUTURE): V slot vector / VPU ops
+# AIE — M3 deliverable: V-slot vector ALU (VPU) constructors
 #
-# Status: SCAFFOLD. The V slot dispatches the AIE "VPU" — a SIMD vector
-# unit whose width and supported data types vary per generation:
+# Status: PARTIALLY VALIDATED.  Mnemonics, data types and architectural
+# shape are public per AM009 § "Vector Unit" and UG1076 § "Vector
+# Intrinsics".  Bit-field positions are speculative placements consistent
+# with the AM009 mnemonic ordering and the V-slot operand layout
+# established in aie_base.sinc (the v_op / v_dtype / v_lanes / v_rd / v_rs
+# / v_rt fields on tok1, plus the v_scalar_rs / v_shamt / v_imm16 /
+# v_lanemask / v_perm_idx auxiliaries on tok2).  Every position is tagged
+# TODO and must be pinned against `xchessdis` output once the reference
+# disassembler is available on the host.
 #
-#   AIE-1   : 512-bit vectors, INT16/INT32/CINT16/FP32
-#   AIE-ML  : 1024-bit vectors, INT8/INT16/BF16 paths added
-#   AIE-2   : 1024-bit vectors, FP32 vector MAC added
+# Bundle format selector: this file fires only when s_format = 3 and
+# cx_slot = 0 (V-slot active in the complex-bundle format).  The cx_slot
+# discriminator at tok3 bits [24,27] reserves cx_slot=1/2/3 for the
+# M4 A/B/C-MAC sub-slots so M3 + M4 share the s_format=3 namespace
+# without collision.
 #
-# M3 will define the headline VPU ops modeled as opaque pcodeops (so the
-# decompiler treats them as side-effecting calls):
+# Per-generation availability (gated via per-variant slaspecs):
+#   AIE-1   : 512-bit vectors; INT16 / INT32 / CINT16 / FP32 paths
+#   AIE-ML  : 1024-bit vectors; adds INT8 / BF16 / CINT32
+#   AIE-2   : 1024-bit vectors; FP32 vector MAC + INT8 expanded forms
 #
-#   VADD Vd, Vs, Vt              — vector add
-#   VSUB Vd, Vs, Vt              — vector subtract
-#   VMAC AML_d, Vs, Vt           — vector multiply-accumulate
-#   VBROADCAST Vd, Rs            — broadcast scalar into all lanes
-#   VSHUFFLE Vd, Vs, idx         — permute
-#   VREDUCE_ADD Rd, Vs           — horizontal reduction
-#   VMIN / VMAX                  — saturating / clamped ops
+# Coverage (this file — shared across all 3 variants):
 #
-# Per-generation extensions:
+#   VADD Vd, Vs, Vt                vector add
+#   VSUB Vd, Vs, Vt                vector subtract
+#   VMUL Vd, Vs, Vt                vector multiply
+#   VMAC Vd, Vs, Vt                vector multiply-accumulate
+#   VMIN / VMAX Vd, Vs, Vt         lanewise min / max
+#   VABS Vd, Vs                    lanewise absolute value
+#   VNEG Vd, Vs                    lanewise negate
+#   VBCST Vd, Rs                   broadcast scalar -> all lanes
+#   VBCST.I Vd, #imm16             broadcast 16-bit immediate
+#   VSEL Vd, Vs, Vt, #mask         lane-mask select between two vectors
+#   VSHIFT.R Vd, Vs, Rt            runtime shift (shamt from scalar reg)
+#   VSHIFT.I Vd, Vs, #imm6         immediate shift
+#   VPACK Vd, Vs                   narrowing pack (e.g. I32->I16)
+#   VUNPACK Vd, Vs                 widening unpack (e.g. I16->I32)
+#   VSHUFFLE Vd, Vs, #idx32        permute lanes by 32-bit index pattern
+#   VREDUCE_ADD Vd, Vs             horizontal sum
+#   VREDUCE_MIN Vd, Vs             horizontal min
+#   VREDUCE_MAX Vd, Vs             horizontal max
 #
-#   AIE-ML : VMAC_I8, VMAC_BF16
-#   AIE-2  : VMAC_FP32, VADD_FP32
+# Per-generation extensions land in aie_aieml_ext.sinc (INT8 / BF16
+# completions) and aie_aie2_ext.sinc (FP32 VMAC etc.) — currently the
+# 3-bit v_dtype field carries the data-type encoding for all generations
+# in this shared file; per-generation gating happens at the slaspec
+# @include layer in later milestones.
 #
-# The current bundle layout reserves bits [0,15] of tok2 (v_op) for the
-# V-slot opcode. The vector operand fields are not yet pinned.
-#
-# This file currently exports no constructors; the bundle-level slaspec
-# emits a fixed NOP for the V slot until M3.
+# Source citations:
+#   - AM009 § "Vector Unit" (per-generation opcode tables)
+#   - UG1076 § "Vector Intrinsics"
+#   - mlir-aie:include/aie/Dialect/AIEVec/IR/AIEVecOps.td
 # ============================================================================
+
+# ----------------------------------------------------------------------------
+# Common V-slot bundle pattern (s_format=3 & cx_slot=0).  Every V-slot
+# constructor enforces:
+#   tok0: s_format=3 & all S-slot operand fields = 0 (S-slot NOP)
+#   tok3: cx_slot=0 & ctl_cond_rs=0 & a_op=0 & b_op=0 & c_op=0
+#
+# Per-op patterns then add v_op + operand fields on tok1 and (optionally)
+# auxiliary fields on tok2.
+# ----------------------------------------------------------------------------
+
+# ----------------------------------------------------------------------------
+# VADD Vd, Vs, Vt                  AM009 § "Vector Unit" — v_op = 0x10
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"VADD."^v_dtype^" "^v_rd^", "^v_rs^", "^v_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x10 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVAdd(v_rs, v_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VSUB Vd, Vs, Vt                  AM009 § "Vector Unit" — v_op = 0x11
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"VSUB."^v_dtype^" "^v_rd^", "^v_rs^", "^v_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x11 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVSub(v_rs, v_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VMUL Vd, Vs, Vt                  AM009 § "Vector Unit" — v_op = 0x12
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"VMUL."^v_dtype^" "^v_rd^", "^v_rs^", "^v_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x12 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVMul(v_rs, v_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VMAC Vd, Vs, Vt                  AM009 § "Vector Unit" — v_op = 0x13
+# Note: VMAC here is the single-issue V-slot accumulating form.  The full
+# multi-cycle MAC pipeline that drives the AIE's headline throughput lands
+# in M4 (aie_alu.sinc) and uses the cx_slot=1/2/3 sub-formats.
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"VMAC."^v_dtype^" "^v_rd^", "^v_rs^", "^v_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x13 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVMac(v_rs, v_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VMIN / VMAX                      AM009 § "Vector Unit" — v_op = 0x14 / 0x15
+# TODO: AM009 verify v_op values.
+# ----------------------------------------------------------------------------
+:"VMIN."^v_dtype^" "^v_rd^", "^v_rs^", "^v_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x14 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVMin(v_rs, v_rt);
+    AieBundleEnd();
+}
+
+:"VMAX."^v_dtype^" "^v_rd^", "^v_rs^", "^v_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x15 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVMax(v_rs, v_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VABS / VNEG — unary ops; v_rt unused so we constrain it to 0.
+# AM009 § "Vector Unit" — v_op = 0x16 (VABS) / 0x17 (VNEG).
+# TODO: AM009 verify v_op values.
+# ----------------------------------------------------------------------------
+:"VABS."^v_dtype^" "^v_rd^", "^v_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x16 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVAbs(v_rs);
+    AieBundleEnd();
+}
+
+:"VNEG."^v_dtype^" "^v_rd^", "^v_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x17 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVNeg(v_rs);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VBCST Vd, Rs — broadcast scalar register into all lanes of vector dest.
+# AM009 § "Vector Unit" / UG1076 "vbroadcast" intrinsic — v_op = 0x20.
+# Uses tok2 v_scalar_rs (bits [0,3]) for the scalar source GPR.
+# TODO: AM009 verify v_op value + scalar field bit positions.
+# ----------------------------------------------------------------------------
+:"VBCST."^v_dtype^" "^v_rd^", "^v_scalar_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x20 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs=0 & v_rt=0 & v_rsv1=0 ;
+       v_scalar_rs & v_rsv2=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVBroadcast(v_scalar_rs);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VBCST.I Vd, #imm16 — broadcast 16-bit signed immediate into all lanes.
+# AM009 documents the immediate broadcast as a distinct opcode — v_op = 0x21.
+# TODO: AM009 verify v_op + immediate width / sign-extension.
+# ----------------------------------------------------------------------------
+:"VBCST.I."^v_dtype^" "^v_rd^", #"^v_imm16
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x21 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs=0 & v_rt=0 & v_rsv1=0 ;
+       v_imm16 & v_rsv2=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVBroadcast(v_imm16:4);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VSEL Vd, Vs, Vt, #mask — lane-mask select between two source vectors.
+# AM009 § "Vector Unit" — v_op = 0x22.  The mask occupies tok2 (lo+hi
+# halves form a 32-bit lane-mask; AIE-1 only uses the low 32-lane half,
+# AIE-ML / AIE-2 use the full 128-bit mask via a context register).
+# TODO: AM009 verify lane-mask field width per generation.
+# ----------------------------------------------------------------------------
+:"VSEL."^v_dtype^" "^v_rd^", "^v_rs^", "^v_rt^", #"^v_lanemask_lo
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x22 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt & v_rsv1=0 ;
+       v_lanemask_lo & v_lanemask_hi=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVSelect(v_rs, v_rt, v_lanemask_lo:4);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VSHIFT.R Vd, Vs, Rt — runtime shift (shamt from scalar reg).
+# AM009 § "Vector Unit" — v_op = 0x30; sign / direction encoded in v_smod.
+# TODO: AM009 verify v_op + smod encoding.
+# ----------------------------------------------------------------------------
+:"VSHIFT.R."^v_dtype^" "^v_rd^", "^v_rs^", "^v_scalar_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x30 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       v_scalar_rs & v_rsv2=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVShift(v_rs, v_scalar_rs);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VSHIFT.I Vd, Vs, #imm6 — immediate shift (shamt in v_shamt bits [0,5]).
+# AM009 § "Vector Unit" — v_op = 0x31.
+# TODO: AM009 verify shamt width (6 vs 8 bits).
+# ----------------------------------------------------------------------------
+:"VSHIFT.I."^v_dtype^" "^v_rd^", "^v_rs^", #"^v_shamt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x31 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       v_shamt & v_rsv2=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    local sh:4 = zext(v_shamt:1);
+    AieVShift(v_rs, sh);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VPACK / VUNPACK — narrowing / widening type conversion across lanes.
+# AM009 § "Vector Unit" — v_op = 0x40 (pack) / 0x41 (unpack).  The target
+# data type lives in v_dtype; the source width is implicit per generation.
+# TODO: AM009 verify v_op values.
+# ----------------------------------------------------------------------------
+:"VPACK."^v_dtype^" "^v_rd^", "^v_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x40 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVPack(v_rs);
+    AieBundleEnd();
+}
+
+:"VUNPACK."^v_dtype^" "^v_rd^", "^v_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x41 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVUnpack(v_rs);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VSHUFFLE Vd, Vs, #idx — lane permutation via tok2 permutation index.
+# AM009 § "Vector Unit" — v_op = 0x50.  The 32-bit permutation index is
+# the v_perm_idx field (tok2 bits [16,31]) plus v_imm16 (tok2 bits [0,15])
+# combined; for now we expose only the high half (per AM009's narrow
+# 16-lane shuffle table — wider AIE-ML/AIE-2 permutes will need a context
+# register).
+# TODO: AM009 verify perm-index encoding.
+# ----------------------------------------------------------------------------
+:"VSHUFFLE."^v_dtype^" "^v_rd^", "^v_rs^", #"^v_perm_idx
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x50 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       v_imm16=0 & v_perm_idx ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVShuffle(v_rs, v_perm_idx:4);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# VREDUCE_{ADD,MIN,MAX} Vd, Vs — horizontal reduction across lanes.
+# Result lands in lane 0 of Vd; remaining lanes are implementation-defined
+# (modeled as opaque so the decompiler treats the dest as fully clobbered).
+# AM009 § "Vector Unit" — v_op = 0x60 (ADD) / 0x61 (MIN) / 0x62 (MAX).
+# TODO: AM009 verify v_op values.
+# ----------------------------------------------------------------------------
+:"VREDUCE_ADD."^v_dtype^" "^v_rd^", "^v_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x60 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVReduceAdd(v_rs);
+    AieBundleEnd();
+}
+
+:"VREDUCE_MIN."^v_dtype^" "^v_rd^", "^v_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x61 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVReduceMin(v_rs);
+    AieBundleEnd();
+}
+
+:"VREDUCE_MAX."^v_dtype^" "^v_rd^", "^v_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x62 & v_dtype & v_lanes=0 & v_smod=0 & v_rd & v_rs & v_rt=0 & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=0 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieVReduceMax(v_rs);
+    AieBundleEnd();
+}

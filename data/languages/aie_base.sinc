@@ -168,12 +168,32 @@ define token tok1(32)
     a_sz          = (22,23)       # 0=word,1=half,2=byte,3=vector
     a_signext     = (24,24)       # 1=signed (LDH.S / LDB.S), 0=unsigned/word
     a_rsv         = (25,31)
+    # ---- M3: V-slot operand fields, valid when s_format=3 & cx_slot=0 -------
+    # Bundle format 3 ("complex-slot bundle") repurposes tok1 and tok2 to
+    # encode the V-slot vector ALU operands.  The cx_slot discriminator
+    # (an alias of ctl_op at tok3 bits [24,27], see tok3 below) selects
+    # which of the V / A-MAC / B-MAC / C-MAC sub-slots is live:
+    #
+    #   cx_slot = 0x0   V-slot vector ALU (M3 — this file)
+    #   cx_slot = 0x1   A-slot MAC pipeline (M4 — reserved)
+    #   cx_slot = 0x2   B-slot MAC pipeline (M4 — reserved)
+    #   cx_slot = 0x3   C-slot MAC pipeline (M4 — reserved)
+    #   cx_slot = 0x4-0xF  reserved for additional MAC sub-formats
+    #
+    # Bit positions are speculative placements consistent with AM009
+    # § "Vector Unit" — pin them against xchessdis when available.
+    v_op          = (0,7)         # V-slot opcode (256 ops, supersedes legacy 16-bit v_op)
+    v_dtype       = (8,10)        # data type: 0=I8,1=I16,2=I32,3=BF16,4=FP32,5=CI16,6=CI32,7=rsv
+    v_lanes       = (11,13)       # lane-count modifier (per-generation lane mask)
+    v_smod        = (14,15)       # saturation / rounding modifier (per AM009 SRS table)
+    v_rd          = (16,19)       # V-slot destination vector register (v0..v15)
+    v_rs          = (20,23)       # V-slot source vector register 1
+    v_rt          = (24,27)       # V-slot source vector register 2
+    v_rsv1        = (28,31)
 ;
 
 define token tok2(32)
     tok2_full     = (0,31)
-    v_op          = (0,15)        # TODO: AM009 verify V-slot opcode bit range
-    v_field       = (16,31)
     # ---- M2: B-slot (LDB) + C-slot (STA/STB) operand fields, s_format=2 ----
     # tok2 packs both the B-slot (a second load AGU) and the C-slot (the
     # store AGU) operand fields.  The B-slot uses the low 16 bits; the
@@ -190,6 +210,20 @@ define token tok2(32)
     c_pn          = (24,26)       # C-slot pointer base index
     c_mn          = (27,29)       # C-slot modifier index
     c_mode        = (30,31)
+    # ---- M3: V-slot auxiliary operand fields, valid when s_format=3 --------
+    # tok2 carries the V-slot's scalar source (for VBCST), shift amount
+    # (for VSHIFT), permute index (for VSHUFFLE), 16-bit immediate (for
+    # VBCST_IMM), and lane-mask (for VSEL).  Layout shares tok2 bits with
+    # the b_*/c_* fields above — the bundle format selector keeps them
+    # mutually exclusive (memory bundles use s_format=2; V-slot uses
+    # s_format=3).
+    v_scalar_rs   = (0,3)         # scalar src reg (VBCST, VSHIFT shamt-from-reg)
+    v_shamt       = (0,5)         # immediate shift amount (VSHIFT.I)
+    v_imm16       = (0,15) signed # 16-bit signed immediate (VBCST_IMM)
+    v_lanemask_lo = (0,15)        # lane-mask low half (VSEL, AIE-1 32 lanes)
+    v_lanemask_hi = (16,31)       # lane-mask high half (VSEL, AIE-ML/2 128 lanes)
+    v_perm_idx    = (16,31)       # permute index table (VSHUFFLE)
+    v_rsv2        = (16,31)
 ;
 
 define token tok3(32)
@@ -198,6 +232,14 @@ define token tok3(32)
     b_op          = (8,15)        # TODO: AM009 verify B-slot opcode bit range
     c_op          = (16,23)       # TODO: AM009 verify C-slot opcode bit range
     ctl_op        = (24,27)       # CTL slot opcode (J/JL/JZ/JNZ/RET/EVENT/DONE)
+    # cx_slot aliases ctl_op for s_format=3 ("complex" bundle) where the
+    # field discriminates among V-slot (M3) and A/B/C-MAC sub-slots (M4):
+    #   cx_slot = 0x0   V-slot vector ALU (M3 — aie_vector.sinc)
+    #   cx_slot = 0x1   A-slot MAC pipeline (M4 — aie_alu.sinc reserved)
+    #   cx_slot = 0x2   B-slot MAC pipeline (M4 — aie_alu.sinc reserved)
+    #   cx_slot = 0x3   C-slot MAC pipeline (M4 — aie_alu.sinc reserved)
+    #   cx_slot = 0x4-0xF  reserved for additional MAC sub-formats
+    cx_slot       = (24,27)       # V/A-MAC/B-MAC/C-MAC discriminator (s_format=3)
     ctl_cond_rs   = (28,31)       # condition source GPR for JZ/JNZ
 ;
 
@@ -235,6 +277,39 @@ attach variables [ a_vd b_vd c_vs ] [
 ];
 
 # ----------------------------------------------------------------------------
+# M3: attach scalar / vector reg names to V-slot operand fields (s_format=3,
+# cx_slot=0).  v_rd / v_rs / v_rt name vector regs (v0..v15); v_scalar_rs
+# names a scalar GPR (used by VBCST to broadcast a scalar value into all
+# lanes of a vector dest, and by VSHIFT.R for runtime shift amount).
+# ----------------------------------------------------------------------------
+attach variables [ v_rd v_rs v_rt ] [
+    v0  v1  v2  v3  v4  v5  v6  v7
+    v8  v9  v10 v11 v12 v13 v14 v15
+];
+
+attach variables [ v_scalar_rs ] [
+    r0  r1  r2  r3  r4  r5  r6  r7
+    r8  r9  r10 r11 r12 r13 r14 r15
+];
+
+# ----------------------------------------------------------------------------
+# M3: data-type encoding (v_dtype, 3 bits, 8 values) — display-only attach
+# so disassembly shows VADD.I16 v0, v1, v2 etc.
+# AM009 § "Vector Unit Data Types" lists:
+#   0 = INT8        AIE-ML / AIE-2 only
+#   1 = INT16       all generations
+#   2 = INT32       all generations
+#   3 = BF16        AIE-ML / AIE-2 only
+#   4 = FP32        AIE-1 / AIE-2 (AIE-ML has only narrow float)
+#   5 = CINT16      complex 16-bit signed (AIE-1 / AIE-ML / AIE-2)
+#   6 = CINT32      complex 32-bit signed (AIE-1 / AIE-ML / AIE-2)
+#   7 = (reserved)
+# ----------------------------------------------------------------------------
+attach names [ v_dtype ] [
+    "I8" "I16" "I32" "BF16" "FP32" "CI16" "CI32" "RSV7"
+];
+
+# ----------------------------------------------------------------------------
 # Shared display sub-tables.
 # ----------------------------------------------------------------------------
 
@@ -262,7 +337,20 @@ define pcodeop AieBundleEnd;     # marks end of a 128-bit VLIW bundle
 define pcodeop AieVMac;          # vector multiply-accumulate (V slot)
 define pcodeop AieVAdd;          # vector add (V slot)
 define pcodeop AieVSub;          # vector subtract (V slot)
+define pcodeop AieVMul;          # vector multiply (V slot)
 define pcodeop AieVBroadcast;    # broadcast scalar -> vector lanes
+define pcodeop AieVMin;          # vector min (V slot)
+define pcodeop AieVMax;          # vector max (V slot)
+define pcodeop AieVAbs;          # vector absolute value (V slot)
+define pcodeop AieVNeg;          # vector negate (V slot)
+define pcodeop AieVShift;        # vector shift (V slot)
+define pcodeop AieVPack;         # vector narrowing pack (V slot)
+define pcodeop AieVUnpack;       # vector widening unpack (V slot)
+define pcodeop AieVShuffle;      # vector lane permute (V slot)
+define pcodeop AieVSelect;       # vector lane select via mask (V slot)
+define pcodeop AieVReduceAdd;    # horizontal reduction: sum
+define pcodeop AieVReduceMin;    # horizontal reduction: min
+define pcodeop AieVReduceMax;    # horizontal reduction: max
 define pcodeop AieLoad;          # AGU load (LDA / LDB)
 define pcodeop AieStore;         # AGU store (STA)
 define pcodeop AieStreamGet;     # blocking read from AXI-Stream input port
