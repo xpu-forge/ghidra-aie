@@ -188,8 +188,21 @@ define token tok1(32)
     v_smod        = (14,15)       # saturation / rounding modifier (per AM009 SRS table)
     v_rd          = (16,19)       # V-slot destination vector register (v0..v15)
     v_rs          = (20,23)       # V-slot source vector register 1
-    v_rt          = (24,27)       # V-slot source vector register 2
+    v_rt          = (24,27)       # V-slot source vector register 2 / MAC accumulator (M4)
     v_rsv1        = (28,31)
+    # ---- M4: MAC-slot accumulator field aliases ------------------------------
+    # When s_format=3 & cx_slot in {1,2,3} the same tok1 bit positions encode
+    # the A/B/C MAC pipeline operands.  v_rt is reused to name an accumulator
+    # register aml0..aml7 (only the low 3 bits of v_rt are live; bit 3 is
+    # reserved/zero per AM009 § "Accumulator File").  mac_rd / mac_rs are
+    # separate field names that share bit positions with v_rd / v_rs so they
+    # can carry distinct attach tables and disassembly aliases; the MAC
+    # opcode itself reuses the existing v_op / v_dtype / v_lanes / v_smod
+    # token fields (no separate `m_op` to avoid colliding with the legacy
+    # tok1 m_op = (0,15) field used for scalar M-slot work).
+    mac_rd        = (16,19)       # MAC destination (vector reg, v0..v15)
+    mac_rs        = (20,23)       # MAC source operand 1 (vector reg)
+    acc_rt        = (24,27)       # MAC accumulator (aml0..aml7; high bit reserved)
 ;
 
 define token tok2(32)
@@ -293,6 +306,28 @@ attach variables [ v_scalar_rs ] [
 ];
 
 # ----------------------------------------------------------------------------
+# M4: attach vector / accumulator reg names to MAC-slot operand fields
+# (s_format=3, cx_slot in {1,2,3}).  m_rd / m_rs name vector regs (the MAC
+# source/dest live in the v0..v15 file; the accumulator is the implicit or
+# explicit operand named by acc_rt).
+#
+# acc_rt is a 4-bit field but the AIE accumulator file is 8 registers wide
+# (aml0..aml7); bit 3 is reserved/zero per AM009 § "Accumulator File".  The
+# attach table repeats aml0..aml7 to fill 16 slots so any decoded value
+# resolves to a valid name, with the disassembly tagging the upper half as
+# the same accumulator name (encoder is expected to emit only 0..7).
+# ----------------------------------------------------------------------------
+attach variables [ mac_rd mac_rs ] [
+    v0  v1  v2  v3  v4  v5  v6  v7
+    v8  v9  v10 v11 v12 v13 v14 v15
+];
+
+attach variables [ acc_rt ] [
+    aml0 aml1 aml2 aml3 aml4 aml5 aml6 aml7
+    aml0 aml1 aml2 aml3 aml4 aml5 aml6 aml7
+];
+
+# ----------------------------------------------------------------------------
 # M3: data-type encoding (v_dtype, 3 bits, 8 values) — display-only attach
 # so disassembly shows VADD.I16 v0, v1, v2 etc.
 # AM009 § "Vector Unit Data Types" lists:
@@ -363,3 +398,23 @@ define pcodeop AieScalarOp;      # generic unmodeled scalar op (placeholder)
 define pcodeop AieControlOp;     # generic unmodeled control op (placeholder)
 define pcodeop AieEventOp;       # generic unmodeled event op (placeholder)
 define pcodeop AieNop;            # explicit slot no-op marker
+
+# ----------------------------------------------------------------------------
+# M4: MAC-pipeline pcodeops.  The A/B/C MAC pipelines operate on wider
+# accumulator state than SLEIGH can natively model (AIE-1 = 384-bit acc,
+# AIE-ML / AIE-2 = wider); each op is exposed as a named pcodeop that takes
+# the source vector operands plus the live accumulator and returns the
+# updated accumulator.  Per-slot opcodes are differentiated by the cx_slot
+# discriminator at the constructor level — the pcodeop names below are
+# shared across A/B/C slots (the slot identity surfaces in disassembly
+# mnemonic only).
+# ----------------------------------------------------------------------------
+define pcodeop AieMac;            # generic int MAC (accumulator += Vs * Vt)
+define pcodeop AieMul;            # multiply, no accumulate (acc = Vs * Vt)
+define pcodeop AieMla;            # multiply-low-accumulate (16-bit lanes)
+define pcodeop AieMsc;            # multiply-subtract (accumulator -= Vs * Vt)
+define pcodeop AieMacBF;          # bfloat16 MAC (AIE-ML / AIE-2)
+define pcodeop AieMacFP32;        # float32 MAC (AIE-2)
+define pcodeop AieMacI8;          # int8 MAC (AIE-ML / AIE-2)
+define pcodeop AieMacUps;         # upshift / accumulator load
+define pcodeop AieMacSrs;         # shift-round-saturate accumulator -> vector
