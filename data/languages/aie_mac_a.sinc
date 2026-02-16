@@ -1,0 +1,137 @@
+# ============================================================================
+# AIE — M4 deliverable: A-slot MAC pipeline constructors
+#
+# Status: SCAFFOLD (production-ready scaffold per PLAN.md criteria 1-6 with
+# `# TODO: AM009 verify` on every opcode bit field).  Mnemonics, data types
+# and architectural shape are public per AM009 § "MAC Pipeline" and
+# UG1076 § "MAC Intrinsics".  Bit-field positions are speculative
+# placements consistent with the AM009 mnemonic ordering and the M4
+# operand layout established in aie_base.sinc (the mac_rd / mac_rs fields
+# on tok1 + the acc_rt accumulator name field, plus the v_op / v_dtype /
+# v_lanes / v_smod fields reused from the V-slot layout).
+#
+# Bundle format selector: this file fires only when s_format = 3 and
+# cx_slot = 1 (A-slot MAC active in the complex-bundle format).  cx_slot
+# values 2 and 3 select the B-slot (aie_mac_b.sinc) and C-slot
+# (aie_mac_c.sinc) MAC pipelines, respectively.
+#
+# Per-generation availability (gated via per-variant slaspecs):
+#   AIE-1   : INT16 / INT32 / CINT16 MAC + FP32 single-rate
+#   AIE-ML  : adds INT8 + BF16 MAC (aie_aieml_ext.sinc additions)
+#   AIE-2   : adds full FP32 vector MAC (aie_aie2_ext.sinc additions)
+#
+# Operand layout note: AM009 names the per-MAC operands "Vs0, Vs1, AccN"
+# but the tok1 bit layout we share with the V-slot only carries two
+# operand registers per slot (the v_rt bit-range is reused as the
+# accumulator name field acc_rt — bit 3 is reserved/zero).  The second
+# source operand routes implicitly through the bundle pairing: each MAC
+# pipeline is fed by the adjacent AGU loads in the bundle.  Our display
+# therefore shows `Vd, Vs, AccN` and surfaces the second source via the
+# pcodeop operand `Vs` only; corpus-driven refinement is parked for M5.
+#
+# Coverage (this file — shared across all 3 variants):
+#
+#   MAC      Vd, Vs, AccN            multiply-accumulate (acc += Vs * Vs)
+#   MUL      Vd, Vs, AccN            multiply, no accumulate (acc = Vs * Vs)
+#   MLA      Vd, Vs, AccN            multiply-low-accumulate (16-bit lanes)
+#   MSC      Vd, Vs, AccN            multiply-subtract (acc -= Vs * Vs)
+#   MAC_BF   Vd, Vs, AccN            bfloat16 MAC                   (AIE-ML+)
+#   MAC_FP32 Vd, Vs, AccN            float32 MAC                    (AIE-2)
+#   MAC_I8   Vd, Vs, AccN            int8 MAC                       (AIE-ML+)
+#
+# Slot mnemonic prefix: every A-slot MAC carries the explicit ".A" slot
+# tag in disassembly so a triple-issue MAC bundle (rare on AIE) can be
+# distinguished from the per-slot reads even when the operand registers
+# alias.  The slot tag is purely informational — the cx_slot discriminator
+# in the constructor pattern is what actually selects the pipeline.
+#
+# Source citations:
+#   - AM009 § "MAC Pipeline"
+#   - AM009 § "Accumulator File"
+#   - UG1076 § "MAC Intrinsics"
+#   - mlir-aie:include/aie/Dialect/AIEVec/IR/AIEVecOps.td (aievec.mac)
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# Common A-slot MAC bundle pattern (s_format=3 & cx_slot=1).  Every A-slot
+# MAC constructor enforces:
+#   tok0: s_format=3 & all S-slot operand fields = 0 (S-slot NOP)
+#   tok3: cx_slot=1 & ctl_cond_rs=0 & a_op=0 & b_op=0 & c_op=0
+# ----------------------------------------------------------------------------
+
+# ----------------------------------------------------------------------------
+# MAC.A Vd, Vs, AccN          AM009 § "MAC Pipeline" — v_op = 0x80
+# Generic integer MAC: AccN += Vs * Vs; Vd receives the saturated SRS of
+# AccN as a side effect.
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"MAC.A."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x80 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=1 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMac(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MUL.A Vd, Vs, AccN          AM009 § "MAC Pipeline" — v_op = 0x81
+# Multiply without accumulate: AccN = Vs * Vs.  Encoded acc_rt names the
+# destination accumulator; Vd receives the SRS of AccN.
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"MUL.A."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x81 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=1 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMul(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MLA.A Vd, Vs, AccN          AM009 § "MAC Pipeline" — v_op = 0x82
+# Multiply-low-accumulate (16-bit lanes only): AccN += low16(Vs * Vs).
+# Only meaningful with v_dtype in {I8, I16}; encoder is expected to set
+# v_dtype accordingly but we don't gate it here.
+# TODO: AM009 verify v_op value + lane-width semantics.
+# ----------------------------------------------------------------------------
+:"MLA.A."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x82 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=1 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMla(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MSC.A Vd, Vs, AccN          AM009 § "MAC Pipeline" — v_op = 0x83
+# Multiply-subtract: AccN -= Vs * Vs.
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"MSC.A."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x83 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=1 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMsc(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MAC_BF.A / MAC_FP32.A / MAC_I8.A
+#
+# Per-generation typed MAC variants (BF16 / FP32 / INT8).  Defined in the
+# per-gen extension files (aie_aieml_ext.sinc and aie_aie2_ext.sinc) so
+# the AIE-1 build does not see opcodes that the AIE-1 silicon does not
+# implement.  See PLAN.md M4 for the per-gen split.
+# ----------------------------------------------------------------------------
