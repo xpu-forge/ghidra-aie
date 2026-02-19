@@ -1,0 +1,85 @@
+# ============================================================================
+# AIE — M4 deliverable: B-slot MAC pipeline constructors
+#
+# Status: SCAFFOLD.  Same mnemonics as the A-slot, different operand
+# routing.  Fires when s_format=3 & cx_slot=2.  See aie_mac_a.sinc for
+# the shared design discussion.
+#
+# Per-generation availability:
+#   AIE-1   : INT16 / INT32 / CINT16 / FP32 single-rate MAC
+#   AIE-ML  : adds INT8 / BF16 MAC (aie_aieml_ext.sinc)
+#   AIE-2   : adds full FP32 vector MAC (aie_aie2_ext.sinc)
+#
+# Source citations: AM009 § "MAC Pipeline" (B-slot column) /
+# § "Accumulator File"; UG1076 § "MAC Intrinsics".
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# MAC.B Vd, Vs, AccN          AM009 § "MAC Pipeline" — v_op = 0x80, cx_slot=2
+# B-slot generic integer MAC: AccN += Vs * Vs.  Operand routing differs
+# from the A-slot in that B-slot is fed by the LDB AGU rather than LDA.
+# TODO: AM009 verify v_op + B-slot operand routing.
+# ----------------------------------------------------------------------------
+:"MAC.B."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x80 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=2 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMac(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MUL.B Vd, Vs, AccN          AM009 § "MAC Pipeline" — v_op = 0x81, cx_slot=2
+# B-slot multiply (no accumulate).
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"MUL.B."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x81 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=2 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMul(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MLA.B Vd, Vs, AccN          AM009 § "MAC Pipeline" — v_op = 0x82, cx_slot=2
+# B-slot multiply-low-accumulate (16-bit lanes).
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"MLA.B."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x82 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=2 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMla(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MSC.B Vd, Vs, AccN          AM009 § "MAC Pipeline" — v_op = 0x83, cx_slot=2
+# B-slot multiply-subtract.
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"MSC.B."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x83 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=2 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMsc(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MAC_BF.B / MAC_FP32.B / MAC_I8.B — see aie_aieml_ext.sinc /
+# aie_aie2_ext.sinc.
+# ----------------------------------------------------------------------------
