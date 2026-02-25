@@ -1,0 +1,114 @@
+# ============================================================================
+# AIE — M4 deliverable: C-slot MAC pipeline constructors
+#
+# Status: SCAFFOLD.  C-slot is the third MAC pipeline.  AM009 describes
+# it as primarily used for accumulator write-back and chained MAC
+# operations (the result of an A/B-slot MAC can be forwarded into the
+# C-slot for an additional accumulate without going through the
+# accumulator file).  Fires when s_format=3 & cx_slot=3.
+#
+# In addition to the shared MAC/MUL/MLA/MSC set, this file carries the
+# accumulator state ops (UPS / SRS) that move data between the vector
+# register file and the accumulator file.  UPS = "up-shift" / load acc
+# from a vector reg; SRS = "shift-round-saturate" / store SRS-ed acc
+# back to a vector reg.  These pcodeops surface the architectural state
+# transfer so the decompiler treats acc-spill / acc-fill as observable
+# side effects.
+#
+# Per-generation availability mirrors the A-slot: all three generations
+# carry MAC/MUL/MLA/MSC/UPS/SRS at INT16/INT32/CINT16; typed BF16/FP32/
+# INT8 variants land in aie_aieml_ext.sinc / aie_aie2_ext.sinc.
+#
+# Source citations: AM009 § "MAC Pipeline" (C-slot column) /
+# § "Accumulator File" / § "Saturation, Rounding, Shifting";
+# UG1076 § "MAC Intrinsics".
+# ============================================================================
+
+# ----------------------------------------------------------------------------
+# MAC.C / MUL.C / MLA.C / MSC.C  — same opcode shape as A/B slots,
+# cx_slot=3.  TODO: AM009 verify per-op v_op values.
+# ----------------------------------------------------------------------------
+:"MAC.C."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x80 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=3 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMac(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+:"MUL.C."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x81 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=3 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMul(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+:"MLA.C."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x82 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=3 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMla(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+:"MSC.C."^v_dtype^" "^mac_rd^", "^mac_rs^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x83 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=3 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMsc(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# UPS.C AccN, Vs                AM009 § "Accumulator File" — v_op = 0x90
+# Up-shift / load accumulator from a vector register (acc_rt <- Vs).
+# Common as the first instruction of a MAC loop to initialise the
+# accumulator from a "bias" vector.
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"UPS.C."^v_dtype^" "^acc_rt^", "^mac_rs
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x90 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd=0 & mac_rs & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=3 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMacUps(mac_rs, acc_rt);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# SRS.C Vd, AccN                AM009 § "Saturation, Rounding, Shifting" —
+# v_op = 0x91.  Shift-round-saturate the accumulator and write the
+# narrowed vector result back to Vd.  Common as the final instruction of
+# a MAC loop to spill the accumulator into the register file.
+# TODO: AM009 verify v_op value.
+# ----------------------------------------------------------------------------
+:"SRS.C."^v_dtype^" "^mac_rd^", "^acc_rt
+    is s_format=3 & s_op=0 & s_rd=0 & s_rs=0 & s_imm12=0 ;
+       v_op=0x91 & v_dtype & v_lanes=0 & v_smod=0 & mac_rd & mac_rs=0 & acc_rt & v_rsv1=0 ;
+       tok2_full=0 ;
+       a_op=0 & b_op=0 & c_op=0 & cx_slot=3 & ctl_cond_rs=0
+{
+    AieBundleStart();
+    AieMacSrs(acc_rt, mac_rd);
+    AieBundleEnd();
+}
+
+# ----------------------------------------------------------------------------
+# MAC_BF.C / MAC_FP32.C / MAC_I8.C — see aie_aieml_ext.sinc /
+# aie_aie2_ext.sinc.
+# ----------------------------------------------------------------------------

@@ -19,6 +19,7 @@
 @include "aie_vector.sinc"
 @include "aie_mac_a.sinc"
 @include "aie_mac_b.sinc"
+@include "aie_mac_c.sinc"
 @include "aie_float.sinc"
 @include "aie_misc.sinc"
 
