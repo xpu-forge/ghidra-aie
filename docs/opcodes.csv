@@ -44,3 +44,17 @@ hex,decimal,mnemonic,category,operands,description,source
 0xE60,3680,VREDUCE_ADD,vector,"Vd,Vs",Horizontal reduction: lane-wise sum to lane 0,AM009 § Vector Unit
 0xE61,3681,VREDUCE_MIN,vector,"Vd,Vs",Horizontal reduction: lane-wise min to lane 0,AM009 § Vector Unit
 0xE62,3682,VREDUCE_MAX,vector,"Vd,Vs",Horizontal reduction: lane-wise max to lane 0,AM009 § Vector Unit
+0xE80,,MAC.A,mac-slot-a,"Vd,Vs,Acc",MAC on A-slot MAC pipeline (dtype selected by v_dtype),"AM009 § A-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MUL.A,mac-slot-a,"Vd,Vs,Acc",MUL on A-slot MAC pipeline (dtype selected by v_dtype),"AM009 § A-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MLA.A,mac-slot-a,"Vd,Vs,Acc",MLA on A-slot MAC pipeline (dtype selected by v_dtype),"AM009 § A-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MSC.A,mac-slot-a,"Vd,Vs,Acc",MSC on A-slot MAC pipeline (dtype selected by v_dtype),"AM009 § A-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MAC.B,mac-slot-b,"Vd,Vs,Acc",MAC on B-slot MAC pipeline (dtype selected by v_dtype),"AM009 § B-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MUL.B,mac-slot-b,"Vd,Vs,Acc",MUL on B-slot MAC pipeline (dtype selected by v_dtype),"AM009 § B-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MLA.B,mac-slot-b,"Vd,Vs,Acc",MLA on B-slot MAC pipeline (dtype selected by v_dtype),"AM009 § B-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MSC.B,mac-slot-b,"Vd,Vs,Acc",MSC on B-slot MAC pipeline (dtype selected by v_dtype),"AM009 § B-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MAC.C,mac-slot-c,"Vd,Vs,Acc",MAC on C-slot MAC pipeline (dtype selected by v_dtype),"AM009 § C-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MUL.C,mac-slot-c,"Vd,Vs,Acc",MUL on C-slot MAC pipeline (dtype selected by v_dtype),"AM009 § C-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MLA.C,mac-slot-c,"Vd,Vs,Acc",MLA on C-slot MAC pipeline (dtype selected by v_dtype),"AM009 § C-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,MSC.C,mac-slot-c,"Vd,Vs,Acc",MSC on C-slot MAC pipeline (dtype selected by v_dtype),"AM009 § C-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,UPS.C,mac-slot-c,"Vd,Vs,Acc",UPS on C-slot MAC pipeline (dtype selected by v_dtype),"AM009 § C-slot MAC pipeline (cx_slot=1/2/3, M4)"
+0xE80,,SRS.C,mac-slot-c,"Vd,Vs,Acc",SRS on C-slot MAC pipeline (dtype selected by v_dtype),"AM009 § C-slot MAC pipeline (cx_slot=1/2/3, M4)"
