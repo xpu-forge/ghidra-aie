@@ -384,3 +384,70 @@ Follow the standard iteration loop:
     - `cx_slot = 0x2` — B-slot MAC pipeline (M4, reserved).
     - `cx_slot = 0x3` — C-slot MAC pipeline (M4, reserved).
     - `cx_slot = 0x4..0xF` — reserved for additional MAC sub-formats.
+
+## Validation friction (NOT infeasibility)
+
+AIE differs from the TPU/ANE infeasibility case (see those repos'
+PLAN.md for the no-oracle framing): AIE *has* a canonical reference
+disassembler, it's just gated behind:
+
+- **Linux x86_64 only** — Vitis Unified Software Platform does not run
+  on macOS or Windows ARM.
+- **Active AMD developer account + Vitis license** — required to
+  download Vitis. AMD historically distributes the installer free for
+  personal/educational use, but the licensing terms forbid CI runners
+  without further negotiation.
+- **~100 GB install footprint** — Vitis Unified is one of the largest
+  EDA tool distributions in current use.
+
+### What's available
+
+- **`xchessdis`** — the canonical disassembler shipped with Vitis. Run
+  on AIE `.elf` output of `xchesscc`.
+- **`xchesscc -S`** — Vitis assembler with -S = emit assembly listing.
+- **AM009** — Versal AI Engine Architecture Manual. Public,
+  authoritative, every encoding cited inline in the Phase 2/3 .sinc
+  files (`# TODO: AM009 verify` markers throughout).
+- **UG1076** — Vitis AI Engine Tools and Flows.
+- **`mlir-aie`** (github.com/Xilinx/mlir-aie) — open-source mid-level
+  IR. Useful for round-trip checks but not bit-exact disassembly.
+
+### What's gated
+
+- macOS (current dev environment) cannot run xchessdis. The Phase 6
+  validation push installed envydis/llvm-objdump/riscv-tools for sister
+  repos but cannot install Vitis here.
+- CI cannot use Vitis without a licensed Linux runner.
+
+### Acceptance criteria when validation becomes available
+
+For each milestone, run `xchessdis` on a small synthetic AIE program
+and diff against Ghidra's SLEIGH disassembly. The AM009-cited
+constructors in `data/languages/aie_*.sinc` should match byte-for-byte;
+any mismatch surfaces a real SLEIGH bug.
+
+**Production-ready bar**: AM009-cited constructors validate cleanly on
+a Vitis-licensed Linux workstation; any that don't validate get
+explicitly marked `UNVALIDATED-XCHESSDIS` in `docs/opcodes.csv` so the
+gap is visible without the validation re-running.
+
+### What unblocks practical validation
+
+- **Tier 1** (high-friction, achievable today): a contributor with a
+  Vitis-licensed Linux workstation runs the diff and reports results
+  here as a PR.
+- **Tier 2** (lower-friction): AMD ships a license-free standalone
+  `xchessdis` binary (precedent: the open `xclbinutil` Xilinx ships
+  for FPGA bitstream inspection — no Vitis dependency).
+- **Tier 3** (open ecosystem): `mlir-aie` evolves into a round-trip-
+  capable validator (assemble → disassemble in pure open-source
+  tooling).
+
+### Difference from the TPU/ANE case
+
+The TPU and ANE PLAN.mds carry "Validation infeasibility" sections
+because *no public oracle exists at any access tier*. AIE has a
+canonical disassembler that exists today; the friction is licensing
+and platform, not the absence of the tool. This means AIE is
+"production-ready-pending-validation-pass" rather than
+"production-ready-as-far-as-public-info-permits".
