@@ -328,21 +328,36 @@ attach variables [ acc_rt ] [
 ];
 
 # ----------------------------------------------------------------------------
-# M3: data-type encoding (v_dtype, 3 bits, 8 values) — display-only attach
-# so disassembly shows VADD.I16 v0, v1, v2 etc.
-# AM009 § "Vector Unit Data Types" lists:
-#   0 = INT8        AIE-ML / AIE-2 only
-#   1 = INT16       all generations
-#   2 = INT32       all generations
-#   3 = BF16        AIE-ML / AIE-2 only
-#   4 = FP32        AIE-1 / AIE-2 (AIE-ML has only narrow float)
-#   5 = CINT16      complex 16-bit signed (AIE-1 / AIE-ML / AIE-2)
-#   6 = CINT32      complex 32-bit signed (AIE-1 / AIE-ML / AIE-2)
-#   7 = (reserved)
+# M3: data-type encoding (v_dtype, 3 bits, 8 values) — display-only attach.
+#
+# The attach table is now PER-GENERATION and lives in the per-variant
+# extension files:
+#   aie_aie1_ext.sinc    AIE-1   dtype attach (INT16/INT32/FP32/CINT16/CINT32;
+#                                INT8 + BF16 surface as "RSV_AIE1_*" because
+#                                AIE-1 silicon lacks those MAC paths)
+#   aie_aieml_ext.sinc   AIE-ML  dtype attach (adds INT8, BF16; FP32 drops
+#                                back to "RSV_AIEML_FP32" — AIE-ML has only
+#                                narrow float per AM009 § "Vector Unit Data
+#                                Types")
+#   aie_aie2_ext.sinc    AIE-2   dtype attach (full matrix — INT8/INT16/INT32
+#                                /BF16/FP32/CINT16/CINT32)
+#
+# AM009 § "Vector Unit Data Types" reference matrix:
+#   code 0 = INT8        AIE-ML / AIE-2 only
+#   code 1 = INT16       all generations
+#   code 2 = INT32       all generations
+#   code 3 = BF16        AIE-ML / AIE-2 only
+#   code 4 = FP32        AIE-1 / AIE-2 (AIE-ML has only narrow float)
+#   code 5 = CINT16      complex 16-bit signed (all generations)
+#   code 6 = CINT32      complex 32-bit signed (all generations)
+#   code 7 = (reserved on every generation)
+#
+# We avoid a mega-selector
+# table here — a single display-only attach per generation with explicit
+# RSV_* tags is sufficient to distinguish per-gen MAC dtype reachability
+# for regression coverage without exploding the SLEIGH selector graph.
 # ----------------------------------------------------------------------------
-attach names [ v_dtype ] [
-    "I8" "I16" "I32" "BF16" "FP32" "CI16" "CI32" "RSV7"
-];
+# (per-generation `attach names [ v_dtype ]` lives in aie_<gen>_ext.sinc)
 
 # ----------------------------------------------------------------------------
 # Shared display sub-tables.

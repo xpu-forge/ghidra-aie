@@ -27,6 +27,11 @@
 @include "aie_float.sinc"
 @include "aie_misc.sinc"
 
+# Per-generation MAC dtype attach (Phase-6: per-gen split).  AIE-1 lacks
+# INT8 + BF16 vector MAC paths — those codes render as RSV_AIE1_* so the
+# decoder is deterministic on out-of-spec encodings.
+@include "aie_aie1_ext.sinc"
+
 # ----------------------------------------------------------------------------
 # Top-level bundle constructors.
 #

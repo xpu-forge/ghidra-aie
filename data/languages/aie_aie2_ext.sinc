@@ -1,0 +1,42 @@
+# ============================================================================
+# AIE-2 generation extensions — per-variant dtype attach + (future) typed
+# MAC ops
+#
+# This file is included by `aie_aie2.slaspec` only.  AIE-2 (Ryzen AI / NPU
+# and Versal AI Edge series) implements the full superset of vector MAC
+# dtypes — every code 0..6 of v_dtype names a legal MAC path:
+#
+#   code 0 = INT8         (carried from AIE-ML)
+#   code 1 = INT16
+#   code 2 = INT32
+#   code 3 = BF16         (carried from AIE-ML)
+#   code 4 = FP32         (full FP32 vector MAC restored on AIE-2)
+#   code 5 = CINT16
+#   code 6 = CINT32
+#   code 7 = (architecturally reserved on every generation)
+#
+# This is the only generation where every non-reserved v_dtype code is
+# a real MAC path; per-gen regression tests use this property to detect
+# accidental cross-contamination of the AIE-1 / AIE-ML language tables
+# (an AIE-2-only FP32 bundle must render `FP32` on AIE-2 and `RSV_AIEML_FP32`
+# on AIE-ML).
+#
+# References:
+#   - AM009 § "Vector Unit Data Types" (AIE-2 column)
+#   - AM009 § "MAC Pipeline" (AIE-2 column)
+#   - UG1076 § "AIE-2 / AIE-ML2 Intrinsics"
+#
+# Keep this a single display
+# attach; do not promote into a selector sub-table.
+# ============================================================================
+
+attach names [ v_dtype ] [
+    "I8"               # code 0
+    "I16"              # code 1
+    "I32"              # code 2
+    "BF16"             # code 3
+    "FP32"             # code 4
+    "CI16"             # code 5
+    "CI32"             # code 6
+    "RSV7"             # code 7 — architecturally reserved
+];

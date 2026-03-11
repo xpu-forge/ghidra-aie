@@ -21,6 +21,12 @@
 @include "aie_float.sinc"
 @include "aie_misc.sinc"
 
+# Per-generation MAC dtype attach (Phase-6: per-gen split).  AIE-ML adds
+# INT8 + BF16 paths but drops wide FP32 vector MAC (replaced by BF16
+# narrow-float); v_dtype=4 renders RSV_AIEML_FP32 to keep the decoder
+# deterministic on cross-gen encodings.
+@include "aie_aieml_ext.sinc"
+
 # Scalar-only bundle: S-slot op, all other slots NOP.
 :^SOP    is s_format=0 & SOP ; tok1_full=0 ; tok2_full=0 ; tok3_full=0
 {

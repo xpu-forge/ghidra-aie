@@ -1,0 +1,48 @@
+# ============================================================================
+# AIE-ML generation extensions — per-variant dtype attach + (future) typed
+# MAC ops
+#
+# This file is included by `aie_aieml.slaspec` only.  AIE-ML (Versal AI Edge
+# VEK280 etc.) extends AIE-1 with INT8 + BF16 vector MAC paths but drops
+# wide FP32 (single-rate FP32 vector MAC is AIE-1 / AIE-2 only — AIE-ML uses
+# BF16 as the narrow-float surface and accumulates into FP32 inside the MAC
+# pipeline).
+#
+# AM009 § "Vector Unit Data Types" — AIE-ML matrix:
+#
+#   code 0 = INT8         (new on AIE-ML)
+#   code 1 = INT16
+#   code 2 = INT32
+#   code 3 = BF16         (new on AIE-ML)
+#   code 4 = FP32         — NOT WIRED on AIE-ML (uses BF16 narrow-float path)
+#   code 5 = CINT16
+#   code 6 = CINT32
+#
+# We tag the unsupported FP32 slot as "RSV_AIEML_FP32" so disassembly of a
+# bundle that encodes v_dtype=4 on the AIE-ML language stays deterministic
+# (regression hook: see tests/test_decode_coverage.py — an AIE-2-style
+# FP32 MAC fed to the AIE-ML decoder must render the RSV_AIEML_FP32 tag).
+#
+# References:
+#   - AM009 § "Vector Unit Data Types" (AIE-ML column)
+#   - AM009 § "MAC Pipeline" (AIE-ML column)
+#   - UG1076 § "AIE-ML Intrinsics"
+#
+# UNVALIDATED: the precise rendering of bf16 dtype on AIE-ML is not pinned
+# to xchessdis output (Vitis not available locally per project docs).  Our
+# disassembly uses the AM009 mnemonic "BF16" — see RISK_ASSESSMENT.md.
+#
+# Single display attach
+# only, no sub-table selector promotion.
+# ============================================================================
+
+attach names [ v_dtype ] [
+    "I8"               # code 0
+    "I16"              # code 1
+    "I32"              # code 2
+    "BF16"             # code 3
+    "RSV_AIEML_FP32"   # code 4 — wide FP32 vector MAC is AIE-1 / AIE-2 only
+    "CI16"             # code 5
+    "CI32"             # code 6
+    "RSV7"             # code 7 — architecturally reserved
+];

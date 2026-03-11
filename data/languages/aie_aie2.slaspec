@@ -23,6 +23,11 @@
 @include "aie_float.sinc"
 @include "aie_misc.sinc"
 
+# Per-generation MAC dtype attach (Phase-6: per-gen split).  AIE-2 carries
+# the full superset of vector MAC dtypes — every non-reserved v_dtype code
+# names a real MAC path.
+@include "aie_aie2_ext.sinc"
+
 # Scalar-only bundle: S-slot op, all other slots NOP.
 :^SOP    is s_format=0 & SOP ; tok1_full=0 ; tok2_full=0 ; tok3_full=0
 {

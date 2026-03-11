@@ -1,0 +1,40 @@
+# ============================================================================
+# AIE-1 generation extensions — per-variant dtype attach + (future) MAC ops
+#
+# This file is included by `aie_aie1.slaspec` only.  AIE-1 (Versal ACAP,
+# VC1902 etc.) supports the following vector data types in its MAC pipeline
+# per AM009 § "Vector Unit Data Types":
+#
+#   code 1 = INT16       (primary integer MAC path; 16-lane @ 512-bit VPU)
+#   code 2 = INT32
+#   code 4 = FP32        (single-rate vector FP MAC; AIE-1 + AIE-2 only)
+#   code 5 = CINT16      (complex int16)
+#   code 6 = CINT32      (complex int32)
+#
+# AIE-1 silicon does NOT implement INT8 or BF16 MAC paths (those land on
+# AIE-ML).  We attach them as "RSV_AIE1_I8" / "RSV_AIE1_BF16" so the
+# disassembler renders a deterministic, grep-able tag if a malformed bundle
+# encodes an unsupported v_dtype — this is the per-gen regression hook
+# (see tests/test_decode_coverage.py for the AIE-1-vs-AIE-2 dtype-split
+# assertions).
+#
+# References:
+#   - AM009 § "Vector Unit Data Types"
+#   - AM009 § "MAC Pipeline" (AIE-1 column)
+#   - UG1076 § "AIE-1 Intrinsics"
+#
+# Keep this a single display
+# attach.  Do not promote v_dtype to a sub-table — AIE selector exhaustion
+# was a Phase-2 trap.
+# ============================================================================
+
+attach names [ v_dtype ] [
+    "RSV_AIE1_I8"      # code 0 — INT8 lands on AIE-ML+ only
+    "I16"              # code 1
+    "I32"              # code 2
+    "RSV_AIE1_BF16"    # code 3 — BF16 lands on AIE-ML+ only
+    "FP32"             # code 4
+    "CI16"             # code 5
+    "CI32"             # code 6
+    "RSV7"             # code 7 — architecturally reserved
+];
