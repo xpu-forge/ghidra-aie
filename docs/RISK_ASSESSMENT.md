@@ -38,3 +38,29 @@ streams) within Ghidra's sandboxed JVM environment.
 3. SLEIGH pcodeops for AIE-specific effects (`AieEvent`, `AieLockAcquire`,
    etc.) are pure side-effect markers — they do not invoke external code.
 4. The Ghidra JVM sandbox provides memory safety guarantees.
+
+## Known semantic gaps / UNVALIDATED items
+
+### Per-generation MAC dtype attach split
+
+`data/languages/aie_<gen>_ext.sinc` carries a per-generation
+`attach names [ v_dtype ]` table.  The membership matrix is derived from
+AM009 § "Vector Unit Data Types" and UG1076 § "MAC Intrinsics":
+
+| code | AIE-1            | AIE-ML            | AIE-2 |
+|-----:|------------------|-------------------|-------|
+| 0    | RSV_AIE1_I8      | I8                | I8    |
+| 1    | I16              | I16               | I16   |
+| 2    | I32              | I32               | I32   |
+| 3    | RSV_AIE1_BF16    | BF16              | BF16  |
+| 4    | FP32             | RSV_AIEML_FP32    | FP32  |
+| 5    | CI16             | CI16              | CI16  |
+| 6    | CI32             | CI32              | CI32  |
+| 7    | RSV7             | RSV7              | RSV7  |
+
+UNVALIDATED: the exact mnemonic strings ("BF16", "FP32", "CI16", "CI32")
+are taken from AM009; cross-checking against `xchessdis` output is parked
+until a Vitis-equipped Linux host is available (per `DEVELOPMENT.md`).
+Disagreements would manifest as cosmetic label drift, not as semantic
+mis-decode — the `v_dtype` field is display-only and the underlying
+v_op + cx_slot discriminators are what drive constructor selection.
