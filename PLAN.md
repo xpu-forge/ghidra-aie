@@ -2,7 +2,7 @@
 
 ## Status
 
-**Phase 3 / M2 (M-slot loads/stores) complete** as of commit `21eb108`
+**Phase 3 / M2 (M-slot loads/stores) complete**
 ("Phase 3 M2: M-slot loads/stores from AM009"). The SLEIGH module is
 structured into per-topic `.sinc` files (`aie_base`, `aie_scalar`,
 `aie_alu`, `aie_flow`, `aie_memory`, `aie_vector`, `aie_float`,
@@ -15,8 +15,8 @@ Milestones in flight:
 
 - **M1 (S-slot scalar control + CTL-slot flow)** — COMPLETE (Phase 2).
   10 constructors live in `aie_scalar.sinc` (5) and `aie_flow.sinc` (5).
-- **M2 (M-slot loads/stores via A/B/C AGU)** — COMPLETE (commit
-  `21eb108`). 17 constructors plus 10 effective-address sub-tables in
+- **M2 (M-slot loads/stores via A/B/C AGU)** — COMPLETE.
+  17 constructors plus 10 effective-address sub-tables in
   `aie_memory.sinc`, gated on `s_format = 2`.
 - **M3 (V-slot vector ALU)** — COMPLETE (scaffold). 19 constructors in
   `aie_vector.sinc` (VADD/VSUB/VMUL/VMAC/VMIN/VMAX/VABS/VNEG/VBCST/
@@ -159,7 +159,7 @@ bit layout on at least one captured `.text` blob per generation.
   is tagged `# TODO: AM009 verify`. Promotion to "validated" needs
   `xchessdis` on a captured tile blob.
 
-### M2 — M-slot loads/stores (LDA / LDB / STA / STB / VLDA / VSTA / PADD)  ✅ COMPLETE (commit `21eb108`)
+### M2 — M-slot loads/stores (LDA / LDB / STA / STB / VLDA / VSTA / PADD)  ✅ COMPLETE
 
 - **Family**: A / B / C AGU loads and stores plus the AGU pointer-add
   helper, gated on `s_format = 2` (memory-bundle format).

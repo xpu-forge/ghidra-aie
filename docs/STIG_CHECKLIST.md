@@ -16,7 +16,7 @@ independently audited.
 | V-222400 | Application must not contain embedded authentication data | PASS | No credentials or tokens in source |
 | V-222401 | Application must not store sensitive data in plaintext | PASS | No sensitive data handled |
 | V-222403 | Application must use approved cryptographic modules | N/A | No cryptography used |
-| V-222425 | Application must validate input | PASS | Bundle reads bounds-checked; ELF parsed via Ghidra's vetted loader |
+| V-222425 | Application must validate input | PASS | No custom loader (raw-binary import); SLEIGH bounds-checks decode |
 | V-222430 | Application must not be subject to input handling vulnerabilities | PASS | Java memory safety, no buffer overflows |
 | V-222550 | Application must generate audit records | N/A | Ghidra provides audit logging |
 | V-222596 | Application must protect from command injection | PASS | The extension runs no shell commands (helper scripts are out of scope; see above) |
@@ -31,5 +31,4 @@ independently audited.
 - [x] No file system writes outside Ghidra project directory
 - [x] No dynamic code loading or reflection
 - [x] No native code or JNI
-- [x] Input validation on bundle alignment and section data
-- [x] Graceful error handling (try/catch) for malformed input
+- [x] Input validation deferred to Ghidra's SLEIGH decoder
