@@ -11,10 +11,10 @@ streams) within Ghidra's sandboxed JVM environment.
 
 ### Input Processing (Low Risk)
 - **ELF parsing**: Uses Ghidra's built-in ELF loader for the host-side
-  Versal program (Arm Cortex-A72/R5F). Tile-side AIE binaries are loaded
-  via the placeholder `AieLoader` which reads raw bytes; bounds are
-  checked before access. Malformed files produce error messages, not
-  crashes.
+  Versal program (Arm Cortex-A72/R5F). The module has no loader of its
+  own: tile-side AIE binaries are imported with Ghidra's raw-binary
+  import, which bounds-checks access. Malformed files produce error
+  messages, not crashes.
 - **Instruction decoding**: SLEIGH-based decoding is sandboxed within
   Ghidra's framework. Unknown 16-byte bundles produce "UNKNOWN"
   placeholders rather than tripping the JVM.

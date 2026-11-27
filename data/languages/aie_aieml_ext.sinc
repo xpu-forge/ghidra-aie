@@ -32,8 +32,7 @@
 # to xchessdis output (Vitis not available locally per project docs).  Our
 # disassembly uses the AM009 mnemonic "BF16" — see RISK_ASSESSMENT.md.
 #
-# Single display attach
-# only, no sub-table selector promotion.
+# Single display attach only, no sub-table selector promotion.
 # ============================================================================
 
 attach names [ v_dtype ] [

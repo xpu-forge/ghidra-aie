@@ -7,15 +7,19 @@ For a reverse-engineering project that matters more than it does in most
 codebases, both for licence hygiene and so that anyone correcting an encoding
 knows what the original claim rested on.
 
-## Licence
-
-This module is AGPL-3.0-or-later; see LICENSE.
-
 ## Validation status
 
 This module is **not** fully validated against a reference disassembler.
 Encodings marked UNVALIDATED in the README and in `docs/opcodes.csv` are
 best-effort interpretations and should be treated as such.
+
+Operand bit-fields below the mnemonic level are marked `# TODO: AM009 verify`
+in the SLEIGH sources. Neither the mnemonics nor the bit-field positions have
+been cross-checked against `xchessdis` output.
+
+## Licence
+
+This module is AGPL-3.0-or-later; see LICENSE.
 
 ## Contributing
 

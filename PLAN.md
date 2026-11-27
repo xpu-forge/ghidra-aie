@@ -22,9 +22,10 @@ Milestones in flight:
   `aie_vector.sinc` (VADD/VSUB/VMUL/VMAC/VMIN/VMAX/VABS/VNEG/VBCST/
   VBCST.I/VSEL/VSHIFT.R/VSHIFT.I/VPACK/VUNPACK/VSHUFFLE/VREDUCE_ADD/
   VREDUCE_MIN/VREDUCE_MAX), gated on `s_format = 3 & cx_slot = 0`.
-- **M4 (A/B/C MAC slots)** — scaffold-only (`aie_alu.sinc` reserved).
-  cx_slot=1/2/3 sub-slots (A/B/C MAC) reserved in the bundle layout
-  defined in `aie_base.sinc`.
+- **M4 (A/B/C MAC slots)** — COMPLETE (scaffold). 14 constructors in
+  `aie_mac_a.sinc` (4), `aie_mac_b.sinc` (4) and `aie_mac_c.sinc` (6,
+  including UPS/SRS), gated on `s_format = 3 & cx_slot = 1/2/3`, with
+  per-generation dtype tables in `aie_<gen>_ext.sinc`.
 - **M5 (decompile-correct + ABI inference + 100% AM009 coverage)** —
   not started; depends on M3+M4 plus the validation oracle.
 
